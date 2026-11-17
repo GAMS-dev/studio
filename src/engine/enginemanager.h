@@ -109,11 +109,14 @@ public:
     void getJobStatus();
     void getLog();
     void getOutputFile();
+    bool isJobStatusPending() const { return mJobStatusPending; }
+    bool isLogPending() const { return mLogPending; }
+    bool isLogQueueFinished() const { return mQueueFinished; }
 
     void setDebug(bool debug = true);
 
 signals:
-    void syncKillJob(bool hard);
+    void syncKillJob(const QString &jobToken, bool hard);
 
     void reListProvider(const QList<QHash<QString, QVariant> > &allProvider);
     void reListProviderError(const QString &error);
@@ -142,7 +145,9 @@ signals:
     void reCreateJob(const QString &message, const QString &token);
     void reGetJobStatus(qint32 status, qint32 processStatus);
     void reKillJob(const QString &text);
-    void reGetLog(const QByteArray &data);
+    void reKillJobError(const QString &errorText);
+    void reGetLog(const QByteArray &data, bool queueFinished);
+    void reGetLogError(int errorType, const QString &errorText);
     void reUpdateInstancePool();
     void reUpdateInstancePoolError(const QString &errorText);
     void jobIsQueued();
@@ -152,7 +157,7 @@ signals:
     void allPendingRequestsCompleted();
 
 private slots:
-    void killJob(bool hard);
+    void killJob(const QString &jobToken, bool hard);
     void debugReceived(const QString& name, const QVariant& data);
 
 private:
@@ -176,6 +181,8 @@ private:
     int mJobNumber = 0;
     QString mJobToken;
     bool mQueueFinished = false;
+    bool mJobStatusPending = false;
+    bool mLogPending = false;
     static bool mStartupDone;
 };
 

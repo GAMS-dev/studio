@@ -38,6 +38,7 @@ namespace studio {
 namespace engine {
 
 bool EngineManager::mStartupDone = false;
+const int CPollTimeoutMs = 10000;
 QSslConfiguration *EngineManager::mSslConfigurationIgnoreErrOn = nullptr;
 QSslConfiguration *EngineManager::mSslConfigurationIgnoreErrOff = nullptr;
 
@@ -287,10 +288,12 @@ EngineManager::EngineManager(QObject* parent)
     });
 
     connect(mJobsApi, &OAIJobsApi::getJobSignal, this, [this](const OAIJob &summary) {
+        mJobStatusPending = false;
         emit reGetJobStatus(summary.getStatus(), summary.getProcessStatus());
     });
     connect(mJobsApi, &OAIJobsApi::getJobSignalErrorFull, this,
             [this](OAIHttpRequestWorker *w, QNetworkReply::NetworkError error_type, const QString &text) {
+        mJobStatusPending = false;
         if (mCanProceedCallback(error_type, w->getHttpResponseCode()))
             emit reError("Network error " + QString::number(error_type).toLatin1()
                          + " (HTTP:" + QString::number(w->getHttpResponseCode())
@@ -323,29 +326,28 @@ EngineManager::EngineManager(QObject* parent)
     });
     connect(mJobsApi, &OAIJobsApi::killJobSignalErrorFull, this,
             [this](OAIHttpRequestWorker *w, QNetworkReply::NetworkError error_type, const QString &text) {
-        emit reError("Network error " + QString::number(error_type).toLatin1()
-                     + " (HTTP:" + QString::number(w->getHttpResponseCode())
-                     + ") from killJob:\n  " + getJsonMessageIfFound(text));
+        emit reKillJobError("Network error " + QString::number(error_type).toLatin1()
+                            + " (HTTP:" + QString::number(w->getHttpResponseCode())
+                            + ") from killJob:\n  " + getJsonMessageIfFound(text));
     });
 
     connect(mJobsApi, &OAIJobsApi::popJobLogsSignal, this, [this](const OAILog_piece &summary) {
-        if (!mQueueFinished || !summary.getMessage().isEmpty())
-            emit reGetLog(summary.getMessage().toUtf8());
+        mLogPending = false;
+        bool wasFinished = mQueueFinished;
         if (summary.isQueueFinished())
             mQueueFinished = true;
+        if (!wasFinished || !summary.getMessage().isEmpty())
+            emit reGetLog(summary.getMessage().toUtf8(), mQueueFinished);
         if (summary.is_gams_return_code_Set() || mQueueFinished)
             getJobStatus();
     });
     connect(mJobsApi, &OAIJobsApi::popJobLogsSignalErrorFull, this,
             [this](OAIHttpRequestWorker *w, QNetworkReply::NetworkError error_type, const QString &text) {
+        mLogPending = false;
         if (mCanProceedCallback(error_type, w->getHttpResponseCode())) {
-            if (!mQueueFinished && error_type != QNetworkReply::ContentAccessDenied) {
-                emit reError("Network error " + QString::number(error_type).toLatin1()
-                             + " (HTTP:" + QString::number(w->getHttpResponseCode())
-                             + ") from popLog:\n  " + getJsonMessageIfFound(text).toUtf8());
-            } else {
-                emit jobIsQueued();
-            }
+            emit reGetLogError(error_type, "Network error " + QString::number(error_type).toLatin1()
+                               + " (HTTP:" + QString::number(w->getHttpResponseCode())
+                               + ") from popLog:\n  " + getJsonMessageIfFound(text).toUtf8());
         }
     });
 
@@ -535,36 +537,43 @@ void EngineManager::submitJob(const QString &modelName, const QString &nSpace, c
     ::OpenAPI::OptionalParam<QString> optionalPriority = ::OpenAPI::OptionalParam<QString>();
     if (!priority.isEmpty()) optionalPriority = priority;
 
+    mJobsApi->setTimeOut(0); // uploads can take long
     mJobsApi->createJob(modelName, nSpace, dummy, dummy, dummyL, dummyL, QString("solver.log"), params, dummyL,
                         labels, tag, dummyL, optionalPriority, model);
 }
 
 void EngineManager::getJobStatus()
 {
-    if (!mJobToken.isEmpty())
+    if (!mJobToken.isEmpty()) {
+        mJobsApi->setTimeOut(CPollTimeoutMs);
+        mJobStatusPending = true;
         mJobsApi->getJob(mJobToken, QString("status, process_status"));
+    }
 }
 
-void EngineManager::killJob(bool hard)
+void EngineManager::killJob(const QString &jobToken, bool hard)
 {
-    bool ok = !mJobToken.isEmpty();
-    if (ok) {
-        mJobsApi->killJob(mJobToken, hard);
-        mJobToken = "";
+    if (!jobToken.isEmpty()) {
+        mJobsApi->setTimeOut(CPollTimeoutMs);
+        mJobsApi->killJob(jobToken, hard);
     }
 }
 
 void EngineManager::getLog()
 {
     if (!mJobToken.isEmpty()) {
+        mJobsApi->setTimeOut(CPollTimeoutMs);
+        mLogPending = true;
         mJobsApi->popJobLogs(mJobToken);
     }
 }
 
 void EngineManager::getOutputFile()
 {
-    if (!mJobToken.isEmpty())
+    if (!mJobToken.isEmpty()) {
+        mJobsApi->setTimeOut(0); // downloads can take long
         mJobsApi->getJobZip(mJobToken);
+    }
 }
 
 void EngineManager::setDebug(bool debug)
@@ -611,6 +620,8 @@ void EngineManager::abortRequests()
     mNamespacesApi->abortRequests();
     mUsageApi->abortRequests();
     mUsersApi->abortRequests();
+    mJobStatusPending = false;
+    mLogPending = false;
 }
 
 void EngineManager::cleanup()

@@ -34,6 +34,8 @@ namespace gams {
 namespace studio {
 namespace engine {
 
+const int CMaxPollErrors = 10; // max count of network errors before giving up
+
 EngineProcess::EngineProcess(QObject *parent) : AbstractGamsProcess("gams", parent), mProcState(ProcCheck)
 {
     disconnect(&mProcess, SIGNAL(finished(int, QProcess::ExitStatus)), this, SLOT(completed(int)));
@@ -68,6 +70,7 @@ EngineProcess::EngineProcess(QObject *parent) : AbstractGamsProcess("gams", pare
     connect(mManager, &EngineManager::rePing, this, &EngineProcess::rePing);
     connect(mManager, &EngineManager::reError, this, &EngineProcess::reError);
     connect(mManager, &EngineManager::reKillJob, this, &EngineProcess::reKillJob, Qt::QueuedConnection);
+    connect(mManager, &EngineManager::reKillJobError, this, &EngineProcess::reKillJobError, Qt::QueuedConnection);
     connect(mManager, &EngineManager::reListJobs, this, &EngineProcess::reListJobs);
     connect(mManager, &EngineManager::reListJobsError, this, &EngineProcess::reListJobsError);
     connect(mManager, &EngineManager::reListNamspaces, this, &EngineProcess::reListNamspaces);
@@ -76,6 +79,7 @@ EngineProcess::EngineProcess(QObject *parent) : AbstractGamsProcess("gams", pare
     connect(mManager, &EngineManager::reGetJobStatus, this, &EngineProcess::reGetJobStatus);
     connect(mManager, &EngineManager::reGetOutputFile, this, &EngineProcess::reGetOutputFile);
     connect(mManager, &EngineManager::reGetLog, this, &EngineProcess::reGetLog);
+    connect(mManager, &EngineManager::reGetLogError, this, &EngineProcess::reGetLogError);
     connect(mManager, &EngineManager::jobIsQueued, this, &EngineProcess::jobIsQueued);
     connect(mManager, &EngineManager::allPendingRequestsCompleted, this, &EngineProcess::allPendingRequestsCompleted);
     connect(mManager, &EngineManager::reGetUsername, this, [this](const QString &name) {
@@ -352,6 +356,21 @@ bool EngineProcess::checkNetworkErrorType(int errorType, int httpCode)
             return true;
         return false;
     }
+    switch (errorType) {
+    case QNetworkReply::TimeoutError:
+    case QNetworkReply::RemoteHostClosedError:
+    case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::ProxyTimeoutError:
+    case QNetworkReply::UnknownNetworkError:
+        // temporary network problem, keep polling
+        DEB() << "NetworkError: " << errorType << " (HTTP:" << httpCode << ")  - retrying";
+        if (++mPollErrors > CMaxPollErrors)
+            return true;
+        return false;
+    default:
+        break;
+    }
     mPollErrors = 0;
     return true;
 }
@@ -371,9 +390,10 @@ AuthManager *EngineProcess::authManager()
 
 void EngineProcess::interrupt()
 {
+    // soft kill: polling continues, the run ends when Engine reports the job end
     bool ok = !mManager->jobToken().isEmpty();
     if (ok)
-        emit mManager->syncKillJob(false);
+        emit mManager->syncKillJob(mManager->jobToken(), false);
     else
         interruptIntern();
 }
@@ -382,7 +402,7 @@ void EngineProcess::terminate()
 {
     bool ok = !mManager->jobToken().isEmpty();
     if (ok)
-        emit mManager->syncKillJob(true);
+        emit mManager->syncKillJob(mManager->jobToken(), true);
     else
         interruptIntern(true);
     // ensure termination
@@ -601,6 +621,8 @@ void EngineProcess::completed(int exitCode)
     mPollTimer.stop();
     disconnect(&mPollTimer, &QTimer::timeout, this, &EngineProcess::pollStatus);
     mManager->cleanup();
+    mManager->setJobToken("");
+    mDrainingLog = false;
     setProcState(ProcIdle);
     mQueuedTimer.invalidate();
     AbstractGamsProcess::completed(exitCode);
@@ -638,6 +660,7 @@ void EngineProcess::reGetJobStatus(qint32 status, qint32 gamsExitCode)
 {
     EngineManager::StatusCode engineStatus = EngineManager::StatusCode(status);
     mPollErrors = 0;
+    if (mDrainingLog) return; // job ended, waiting for the rest of the log
 
     if (engineStatus > EngineManager::Queued && mProcState == Proc3Queued) {
         setProcState(Proc4Monitor);
@@ -645,35 +668,57 @@ void EngineProcess::reGetJobStatus(qint32 status, qint32 gamsExitCode)
     if ((engineStatus == EngineManager::Finished || engineStatus == EngineManager::Cancelled
          || engineStatus == EngineManager::Corrupted)
         && (mProcState == Proc4Monitor || mProcState == Proc3Queued)) {
-        mManager->getLog();
-        if (gamsExitCode) {
-            QByteArray code = QString::number(gamsExitCode).toLatin1();
-            mLastError = "GAMS terminated with exit code " + code;
-            emit newStdChannelData("\n" + mLastError + "\n");
-        }
-        if (engineStatus == EngineManager::Finished) {
-            setProcState(Proc5GetResult);
-            mManager->getOutputFile();
-        } else {
-            if (engineStatus == EngineManager::Corrupted)
-                emit newStdChannelData("\nThe job is corrupted.\n");
-            else
-                emit newStdChannelData("\nThe job has been canceled.\n");
-            setProcState(ProcIdle);
-        }
+        // The job is done, but the log may not be completely fetched yet. Keep popping the log until Engine
+        // reports the log queue as finished, then continue with the results (see finishJobEnd).
+        mFinalStatus = engineStatus;
+        mFinalExitCode = gamsExitCode;
+        mDrainingLog = true;
+        mDrainPolls = 0;
+        if (mManager->isLogQueueFinished())
+            finishJobEnd();
+        else if (!mManager->isLogPending())
+            mManager->getLog();
     } else if (mProcState >= Proc3Queued) {
         jobIsQueued();
     }
 }
 
-void EngineProcess::reKillJob(const QString &text)
+void EngineProcess::finishJobEnd()
 {
-    emit newStdChannelData('\n'+text.toUtf8()+'\n');
-    mManager->setJobToken("");
-    // TODO(JM) set completed HERE
+    if (!mDrainingLog) return;
+    mDrainingLog = false;
+    if (mFinalExitCode) {
+        QByteArray code = QString::number(mFinalExitCode).toLatin1();
+        mLastError = "GAMS terminated with exit code " + code;
+        emit newStdChannelData("\n" + mLastError + "\n");
+    }
+    if (mFinalStatus == EngineManager::Finished) {
+        setProcState(Proc5GetResult);
+        mManager->getOutputFile();
+    } else {
+        if (mFinalStatus == EngineManager::Corrupted)
+            mLastError = "The job is corrupted.";
+        else
+            mLastError = "The job has been canceled.";
+        emit newStdChannelData("\n" + mLastError + "\n");
+        completed(mFinalExitCode ? mFinalExitCode : -1);
+    }
 }
 
-void EngineProcess::reGetLog(const QByteArray &data)
+void EngineProcess::reKillJob(const QString &text)
+{
+    // After a soft kill the job may still write log and results.
+    emit newStdChannelData('\n'+text.toUtf8()+'\n');
+}
+
+void EngineProcess::reKillJobError(const QString &errorText)
+{
+    // The job may have ended already (then polling finishes the run) and if the communication
+    // fails entirely, polling gives up and completes the run, which clears the token.
+    emit newStdChannelData("\n" + errorText.toUtf8() + "\n");
+}
+
+void EngineProcess::reGetLog(const QByteArray &data, bool queueFinished)
 {
     mPollErrors = 0;
     if (mQueuedTimer.isValid()) {
@@ -683,6 +728,32 @@ void EngineProcess::reGetLog(const QByteArray &data)
     QByteArray res = convertReferences(data);
     if (!res.isEmpty())
         emit newStdChannelData("[]"+res);
+
+    if (mDrainingLog) {
+        if (queueFinished) {
+            finishJobEnd();
+        } else if (!data.isEmpty()) {
+            mDrainPolls = 0;
+            if (!mManager->isLogPending())
+                mManager->getLog();
+        }
+    }
+}
+
+void EngineProcess::reGetLogError(int errorType, const QString &errorText)
+{
+    if (mDrainingLog) {
+        // the job is done anyway: don't drop the results because the rest of the log isn't available
+        // (403: no log available, e.g. the job never started)
+        if (errorType != QNetworkReply::ContentAccessDenied)
+            emit newStdChannelData("\n*** Could not fetch the rest of the log: " + errorText.toUtf8() + "\n");
+        finishJobEnd();
+        return;
+    }
+    if (!mManager->isLogQueueFinished() && errorType != QNetworkReply::ContentAccessDenied)
+        reError(errorText);
+    else
+        jobIsQueued();
 }
 
 void EngineProcess::reQuota(const QList<QuotaData *> &data)
@@ -699,7 +770,7 @@ void EngineProcess::updateQuota(qreal parallel)
     QPair<QString, QList<int>> volRemain("", {-1, -1});
 
     // data contains the inherited quotas from the topmost invitor to the user
-    for (QuotaData *q : mQuotaData) {
+    for (QuotaData *q : std::as_const(mQuotaData)) {
         if (q->disk.remain() >= 0) {
             if (diskRemain.second.at(0) < 0 || diskRemain.second.at(0) >= q->disk.remain()) {
                 if (diskRemain.second.at(0) > q->disk.remain()) diskRemain.first = "";
@@ -787,6 +858,7 @@ void EngineProcess::reGetOutputFile(const QByteArray &data)
         mLastError = "Error on removing file "+res.fileName().toUtf8();
         emit newStdChannelData("\n" + mLastError + "\n");
         completed(-1);
+        return;
     }
     if (res.open(QFile::WriteOnly)) {
         res.write(data);
@@ -828,17 +900,28 @@ void EngineProcess::reAuthorize(const QString &token)
 
 void EngineProcess::pollStatus()
 {
-    if (!mIsBackground || mPollCounter == 0) {
+    // Don't stack up requests while the previous one of the same kind is still pending
+    auto pollJobStatus = [this]() { if (!mManager->isJobStatusPending()) mManager->getJobStatus(); };
+    auto pollLog = [this]() { if (!mManager->isLogPending()) mManager->getLog(); };
+
+    if (mDrainingLog) {
+        if (++mDrainPolls > CMaxPollErrors * 2) {
+            emit newStdChannelData("\n*** Timed out waiting for the end of the log\n");
+            finishJobEnd();
+        } else {
+            pollLog();
+        }
+    } else if (!mIsBackground || mPollCounter == 0) {
         if (mProcState == Proc3Queued || mProcState > Proc4Monitor) {
-            mManager->getJobStatus();
+            pollJobStatus();
         } else if (mProcState > Proc3Queued) {
             if (mIsBackground) {
-                mManager->getJobStatus();
-                mManager->getLog();
+                pollJobStatus();
+                pollLog();
             } else if (mPollCounter % 2) {
-                mManager->getJobStatus();
+                pollJobStatus();
             } else {
-                mManager->getLog();
+                pollLog();
             }
         }
     }

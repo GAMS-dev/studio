@@ -139,7 +139,9 @@ protected slots:
     void reCreateJob(const QString &message, const QString &token);
     void reGetJobStatus(qint32 status, qint32 gamsExitCode);
     void reKillJob(const QString &text);
-    void reGetLog(const QByteArray &data);
+    void reKillJobError(const QString &errorText);
+    void reGetLog(const QByteArray &data, bool queueFinished);
+    void reGetLogError(int errorType, const QString &errorText);
     void reQuota(const QList<gams::studio::engine::QuotaData *> &data);
     void reQuotaError(const QString &errorText);
     void jobIsQueued();
@@ -160,6 +162,7 @@ private slots:
 
 private:
     bool checkNetworkErrorType(int errorType, int httpCode);
+    void finishJobEnd();
     AuthManager *authManager();
     void setProcState(ProcState newState);
     QStringList compileParameters() const;
@@ -208,6 +211,10 @@ private:
     int mPollSlowSteps = 10;
     bool mIsBackground = false;
     int mPollErrors = 0;
+    bool mDrainingLog = false;
+    int mDrainPolls = 0;
+    int mFinalStatus = 0;
+    qint32 mFinalExitCode = 0;
     AbstractGamsProcess *mSubProc = nullptr;
 
     enum JobStatusEnum {jsInvalid, jsDone, jsRunning, jsWaiting, jsUnknownJob, jsBadPassword};
