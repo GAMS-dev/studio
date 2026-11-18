@@ -292,6 +292,9 @@ void GdxDiffDialog::diffDone()
             msgBox.setStandardButtons(QMessageBox::Ok);
             msgBox.setIcon(QMessageBox::Critical);
             msgBox.exec();
+        } else if (const QStringList diffs = mProc->differencesNotInDiffFile(); !diffs.isEmpty()) {
+            QMessageBox::warning(this, "GDX Diff", "These differences are not contained in the diff file "
+                                 "(see the system output for details):\n\n" + diffs.join('\n'));
         }
         accept();
     }

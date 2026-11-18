@@ -39,11 +39,14 @@ public:
     QString diffFile() const;
     void stop(int waitMSec=0);
 
+    QStringList differencesNotInDiffFile() const;
+
 private slots:
     void appendSystemLog(const QString &text);
 
 private:
     QString mDiffFile;
+    QString mOutput;
 };
 
 } // namespace gdxdiffdialog

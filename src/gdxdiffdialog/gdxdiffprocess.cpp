@@ -40,6 +40,8 @@ void GdxDiffProcess::execute()
     QString app = nativeAppPath();
     if (!isAppAvailable(app))
         return;
+    mDiffFile.clear();
+    mOutput.clear();
     mProcess.setWorkingDirectory(workingDirectory());
     emit newProcessCall("Running:", appCall(app, parameters()));
     mProcess.start(app, parameters());
@@ -57,8 +59,23 @@ void GdxDiffProcess::stop(int waitMSec)
         mProcess.waitForFinished(waitMSec);
 }
 
+QStringList GdxDiffProcess::differencesNotInDiffFile() const
+{
+    QStringList res;
+    const QString summary = mOutput.section("Summary of differences:", 1).section("Output:", 0, 0);
+    for (const QString &line : summary.split('\n')) {
+        const QString l = line.trimmed();
+        const qsizetype i = l.indexOf(' ');
+        const QString reason = l.mid(i).trimmed();
+        if (i > 0 && reason != "Data are different" && reason != "Keys are different")
+            res << l.left(i) + ": " + reason;
+    }
+    return res;
+}
+
 void GdxDiffProcess::appendSystemLog(const QString &text)
 {
+    mOutput += text;
     SysLogLocator::systemLog()->append(text, LogMsgType::Info);
     if (text.contains("Output:")) {
         mDiffFile = text.split("Output:").last().trimmed();
