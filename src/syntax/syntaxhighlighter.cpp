@@ -18,427 +18,103 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 #include "syntaxhighlighter.h"
-#include "syntaxformats.h"
-#include "syntaxdeclaration.h"
-#include "syntaxidentifier.h"
-#include "logger.h"
-#include "exception.h"
-
-#ifndef SYNTAXDEBUG
-//#define SYNTAXDEBUG
-#endif
-
-#ifndef TDEB
-#define TDEB(check, text) if (check) syntaxDebug(text);
-#endif
+#include "syntaxworker.h"
+#include "blockdata.h"
+#include "settings.h"
+#include <QThread>
+#include <QTextLayout>
+#include <QTextCursor>
+#include <climits>
 
 namespace gams {
 namespace studio {
 namespace syntax {
 
-SyntaxHighlighter::SyntaxHighlighter(QTextDocument* doc)
-    : BaseHighlighter(doc)
+namespace {
+
+/// One thread is shared by the workers of all highlighters. The workers process their lines in chunks, so a
+/// large document doesn't block the highlighting of the others.
+QThread *sSyntaxThread = nullptr;
+int sSyntaxThreadUsers = 0;
+
+QThread *acquireSyntaxThread()
 {
-    // TODO(JM) Check what additional kinds belong here too (kinds that won't be passed to the next line)
-    mSingleLineKinds << SyntaxKind::Dco << SyntaxKind::DcoBody << SyntaxKind::SubDCO << SyntaxKind::Title
-                     << SyntaxKind::CommentEndline << SyntaxKind::CommentLine << SyntaxKind::String
-                     << SyntaxKind::SystemRunAttrib << SyntaxKind::SystemCompileAttrib << SyntaxKind::SystemCompileAttribR
-                     << SyntaxKind::UserCompileAttrib;
-
-    mPostKindBlocker << SyntaxKind::CommentLine << SyntaxKind::CommentBlock << SyntaxKind::CommentEndline
-                     << SyntaxKind::CommentInline;
-
-    SharedSyntaxData *d = new SharedSyntaxData();
-
-    // To visualize one format in DEBUG: add color index at start e.g. initKind(1, new SyntaxReservedBody());
-    initKind(new SyntaxStandard(d), Theme::Syntax_undefined);
-    addCode(BlockCode(SyntaxKind::Standard, 0), SyntaxFlags(), 0);
-    initKind(new SyntaxDco(d), Theme::Syntax_dco);
-    initKind(new SyntaxDcoBody(SyntaxKind::DcoBody, d), Theme::Syntax_dcoBody);
-    initKind(new SyntaxDcoBody(SyntaxKind::DcoComment, d), Theme::Syntax_comment);
-    initKind(new SyntaxDcoBody(SyntaxKind::Title, d), Theme::Syntax_title);
-    initKind(new SyntaxDcoBody(SyntaxKind::IgnoredHead, d), Theme::Syntax_dcoBody);
-    initKind(new SyntaxSubDCO(d), Theme::Syntax_dco);
-
-    initKind(new SyntaxFormula(SyntaxKind::Formula, d), Theme::Syntax_formula);
-    initKind(new SyntaxFormula(SyntaxKind::PutFormula, d), Theme::Syntax_formula);
-    initKind(new SyntaxFormula(SyntaxKind::SolveBody, d));
-    initKind(new SyntaxFormula(SyntaxKind::OptionBody, d));
-    initKind(new SyntaxFormula(SyntaxKind::ExecuteBody, d));
-
-    initKind(new SyntaxSimpleKeyword(SyntaxKind::SystemRunAttrib, d), Theme::Syntax_embedded);
-    initKind(new SyntaxSimpleKeyword(SyntaxKind::SystemCompileAttrib, d), Theme::Syntax_embedded);
-    initKind(new SyntaxSimpleKeyword(SyntaxKind::SystemCompileAttribR, d), Theme::Syntax_embedded);
-    initKind(new SyntaxSimpleWord(d), Theme::Syntax_embedded);
-
-    initKind(new SyntaxAssign(d), Theme::Syntax_formula);
-    initKind(new SyntaxQuoted(SyntaxKind::String, d), Theme::Syntax_assignLabel);
-    initKind(new SyntaxCommentLine(d), Theme::Syntax_comment);
-    initKind(new SyntaxUniformBlock(SyntaxKind::CommentBlock, d), Theme::Syntax_comment);
-    initKind(new SyntaxCommentEndline(d), Theme::Syntax_comment);
-    initKind(new SyntaxUniformBlock(SyntaxKind::IgnoredBlock, d), Theme::Syntax_neutral);
-
-    initKind(new SyntaxReserved(SyntaxKind::AbortKey, d), Theme::Syntax_keyword);
-    initKind(new SyntaxReserved(SyntaxKind::ExecuteKey, d), Theme::Syntax_keyword);
-    initKind(new SyntaxReserved(SyntaxKind::ExecuteToolKey, d), Theme::Syntax_keyword);
-    initKind(new SyntaxSubsetKey(SyntaxKind::SolveKey, d), Theme::Syntax_keyword);
-    initKind(new SyntaxSubsetKey(SyntaxKind::OptionKey, d), Theme::Syntax_keyword);
-    initKind(new SyntaxDelimiter(SyntaxKind::Semicolon, d));
-    initKind(new SyntaxDelimiter(SyntaxKind::CommaIdent, d));
-
-    initKind(new SyntaxReserved(SyntaxKind::Reserved, d), Theme::Syntax_keyword);
-    initKind(new SyntaxReserved(SyntaxKind::Abort, d), Theme::Syntax_keyword);
-    initKind(new SyntaxReserved(SyntaxKind::Execute, d), Theme::Syntax_keyword);
-    initKind(new SyntaxReserved(SyntaxKind::ExecuteTool, d), Theme::Syntax_keyword);
-    initKind(new SyntaxReserved(SyntaxKind::Solve, d), Theme::Syntax_keyword);
-    initKind(new SyntaxReserved(SyntaxKind::Option, d), Theme::Syntax_keyword);
-    initKind(new SyntaxReserved(SyntaxKind::Put, d), Theme::Syntax_keyword);
-    initKind(new SyntaxEmbedded(SyntaxKind::Embedded, d), Theme::Syntax_keyword);
-    initKind(new SyntaxEmbedded(SyntaxKind::EmbeddedEnd, d), Theme::Syntax_keyword);
-    initKind(new SyntaxEmbeddedBody(d), Theme::Syntax_embedded);
-    initKind(new SyntaxPreDeclaration(SyntaxKind::DeclarationSetType, d), Theme::Syntax_declaration);
-    initKind(new SyntaxPreDeclaration(SyntaxKind::DeclarationVariableType, d), Theme::Syntax_declaration);
-    initKind(new SyntaxDeclaration(d), Theme::Syntax_declaration);
-
-    initKind(new SyntaxIdentifier(d), Theme::Syntax_identifier);
-    initKind(new SyntaxIdentifierDim(d), Theme::Syntax_identifier);
-    initKind(new SyntaxIdentifierDimEnd(d), Theme::Syntax_identifier);
-    initKind(new SyntaxIdentDescript(d), Theme::Syntax_description);
-    initKind(new SyntaxIdentAssign(SyntaxKind::IdentifierAssignment, d), Theme::Syntax_assignLabel);
-    initKind(new AssignmentLabel(d), Theme::Syntax_assignLabel);
-    initKind(new AssignmentValue(d), Theme::Syntax_assignValue);
-    initKind(new SyntaxIdentAssign(SyntaxKind::IdentifierAssignmentEnd, d), Theme::Syntax_assignLabel);
-    initKind(new AssignmentSystemData(d), Theme::Syntax_assignLabel);
-
-    initKind(new SyntaxTableAssign(SyntaxKind::IdentifierTableAssignmentColHead, d), Theme::Syntax_tableHeader);
-    initKind(new SyntaxTableAssign(SyntaxKind::IdentifierTableAssignmentRowHead, d), Theme::Syntax_tableHeader);
-    initKind(new SyntaxTableAssign(SyntaxKind::IdentifierTableAssignmentRow, d), Theme::Syntax_assignValue);
-
-    mPostSyntax << mKinds.value(SyntaxKind::SystemCompileAttrib)  << mKinds.value(SyntaxKind::SystemCompileAttribR)
-                << mKinds.value(SyntaxKind::UserCompileAttrib);
-
-    if (!d->isValid()) {
-        EXCEPT() << "ERROR: Incomplete SharedSyntaxData";
+    if (!sSyntaxThread) {
+        sSyntaxThread = new QThread();
+        sSyntaxThread->setObjectName("SyntaxHighlighter");
+        sSyntaxThread->start(QThread::LowPriority);
     }
+    ++sSyntaxThreadUsers;
+    return sSyntaxThread;
 }
 
-SyntaxHighlighter::~SyntaxHighlighter()
+void releaseSyntaxThread()
 {
-    Kinds::iterator it = mKinds.begin();
-    while (it != mKinds.end()) {
-        SyntaxAbstract *syn = it.value();
-        it = mKinds.erase(it);
-        delete syn;
-    }
+    if (--sSyntaxThreadUsers > 0 || !sSyntaxThread) return;
+    sSyntaxThread->quit();
+    sSyntaxThread->wait();
+    delete sSyntaxThread;
+    sSyntaxThread = nullptr;
 }
 
-void SyntaxHighlighter::highlightBlock(const QString& text)
-{
-    if (isUnformatted()) {
-        // this removes a previously assigned format at the border to max-highlight
-        setFormat(0, text.length(), QTextCharFormat());
-        setCurrentBlockCRIndex(0);
-        return;
-    }
-    CodeRelationIndex cri = previousBlockCRIndex();
-    if (cri < 0) cri = 0;
-    int index = 0;
-    QList<QPoint> postHighlights;
-    postHighlights << QPoint(0, text.length()-1);
-    QTextBlock textBlock = currentBlock();
-    if (!textBlock.userData()) textBlock.setUserData(new BlockData());
-    BlockData* blockData = static_cast<BlockData*>(textBlock.userData());
+} // namespace
 
-    if (maxLineLength() >= 0 && text.length() >= maxLineLength()) {
-        setCurrentBlockCRIndex(purgeCode(cri));
-        return;
-    }
-
-    bool scanBlock = (textBlock.blockNumber() == mScanBlockNr);
-    if (scanBlock) {
-        CodeRelation codeRel = mCodes.at(cri);
-        mScannedBlockSyntax.insert(0, QPair<int,int>(int(codeRel.blockCode.kind()), codeRel.blockCode.flavor()));
-    }
-
-    int posForSyntaxKind = mPositionForSyntaxKind - textBlock.position();
-    if (posForSyntaxKind < 0) posForSyntaxKind = text.length();
-    bool emptyLineKinds = true;
-    TDEB(true, text)
-
-    NestingData nestingData;
-    while (index < text.length()) {
-        CodeRelation codeRel = mCodes.at(cri);
-        SyntaxAbstract* syntax = mKinds.value(codeRel.blockCode.kind());
-        if (!syntax) {
-            DEB() << "no Syntax for " << syntaxKindName(codeRel.blockCode.kind());
-            return;
-        }
-        SyntaxState state;
-        state.flavor = codeRel.blockCode.flavor();
-        state.setSyntaxFlags(codeRel.syntaxFlags);
-        bool stack = true;
-         // detect end of valid trailing characters for current syntax
-        SyntaxBlock tailBlock = syntax->validTail(text, index, state, stack);
-        if (stack) emptyLineKinds = false;
-        if (tailBlock.isValid())
-            state = tailBlock.state;
-
-        // HOWTO(JM) For kinds redefined with a DCO:
-        //   - add new Syntax to mKinds
-        //   - create a new full set of Syntax in mCodes with just the new one replaced
-        // -> result: the top code will change from 0 to the new Standard top
-        SyntaxBlock nextBlock;
-        for (const SyntaxKind &nextKind: syntax->nextKinds(emptyLineKinds)) {
-            SyntaxAbstract* testSyntax = mKinds.value(nextKind);
-            if (testSyntax) {
-                SyntaxBlock testBlock = testSyntax->find(syntax->kind(), state, text, index);
-                if (testBlock.isValid()) {
-                    if (!nextBlock.isValid() || nextBlock.start > testBlock.start) {
-                        nextBlock = testBlock;
-                        if (scanBlock && testBlock.start <= mScanPosInBlock && testBlock.end >= mScanPosInBlock) {
-                            mScannedPosDoc = testBlock.syntax->docForLastRequest();
-                        }
-                    }
-                }
-            }
-        }
-        if (!nextBlock.isValid()) {
-            if (!tailBlock.isValid()) {
-                // no valid characters found, mark error
-                index = text.length();
-                cri = getCode(cri, SyntaxShift::reset, tailBlock, tailBlock.state.syntaxFlags());
-                continue;
-            }
-            nextBlock = tailBlock;
-        } else {
-            emptyLineKinds = false;
-            if (tailBlock.isValid()) {
-                if (nextBlock.start < tailBlock.end) tailBlock.end = nextBlock.start;
-                if (tailBlock.isValid()) {
-                    if (tailBlock.syntax->kind() != SyntaxKind::Standard) {
-                        setFormat(tailBlock.start, tailBlock.length(), tailBlock.syntax->charFormat());
-                        TDEB(tailBlock.syntax, QString(tailBlock.start, ' ') + QString(tailBlock.length(), '.')
-                              + " " + tailBlock.syntax->name() + " flav_" + QString::number(state.flavor)
-                              + "  (tail from " + syntax->name() + ")")
-                        scanParentheses(text, tailBlock, syntax->kind(), nestingData);
-                    }
-                    cri = getCode(cri, tailBlock.shift, tailBlock, tailBlock.state.syntaxFlags(), 0);
-                }
-            }
-        }
-
-        if (nextBlock.error && nextBlock.length() > 0) {
-            setFormat(nextBlock.start, nextBlock.length(), nextBlock.syntax->charFormatError());
-        } else if (nextBlock.syntax->kind() != SyntaxKind::Standard) {
-            if (mPostKindBlocker.contains(nextBlock.syntax->kind()) && postHighlights.last().y() > nextBlock.start) {
-                // CommentLine, CommentBlock, CommentEndline, CommentInline
-                postHighlights[postHighlights.size()-1].setY(nextBlock.start);
-                if (nextBlock.syntax->kind() == SyntaxKind::CommentInline)
-                    postHighlights << QPoint(nextBlock.end, text.length()-1);
-            }
-
-            setFormat(nextBlock.start, nextBlock.length(), nextBlock.syntax->charFormat());
-            TDEB(nextBlock.syntax, QString(nextBlock.start, ' ') + QString(nextBlock.length(), '_')
-                  + " " + nextBlock.syntax->name() + " flav_" + QString::number(nextBlock.state.flavor)
-                  + "  (next from " + syntax->name() + ")")
-            if (nextBlock.syntax->kind() == SyntaxKind::Semicolon) emptyLineKinds = true;
-        }
-        scanParentheses(text, nextBlock, syntax->kind(), nestingData);
-        index = nextBlock.end;
-        cri = getCode(cri, nextBlock.shift, nextBlock, nextBlock.state.syntaxFlags(), 0);
-
-        if (scanBlock) {
-            QMap<int, QPair<int, int> >::Iterator it = mScannedBlockSyntax.insert(nextBlock.end,
-                                         QPair<int,int>(int(nextBlock.syntax->kind()), nextBlock.state.flavor));
-            if (it.key() > 0) {
-                // adjust previous tailBlock
-                --it;
-                if (it.key() < nextBlock.start) {
-                    mScannedBlockSyntax.insert(nextBlock.start, it.value());
-                    if (it.key() > 0)
-                        mScannedBlockSyntax.remove(it.key());
-                }
-            }
-        }
-
-        if (posForSyntaxKind <= index) {
-            mLastSyntaxKind = nextBlock.syntax->intSyntaxType();
-            mLastFlavor = nextBlock.state.flavor;
-            mPositionForSyntaxKind = -1;
-            posForSyntaxKind = text.length()+1;
-        }
-    }
-
-    // check post highlights
-    for (const QPoint &p : std::as_const(postHighlights)) {
-        for (int i = p.x(); i <= p.y(); ++i) {
-            if (text.at(i) == '%') {
-                for (SyntaxAbstract* testSyntax : std::as_const(mPostSyntax)) {
-                    if (testSyntax) {
-                        SyntaxBlock nextBlock = testSyntax->find(SyntaxKind::Standard, SyntaxState(), text, i);
-                        if (nextBlock.isValid()) {
-                            TDEB(nextBlock.syntax, QString(nextBlock.start, ' ') + QString(nextBlock.length(), '_')
-                                  + " " + nextBlock.syntax->name())
-                            setFormat(nextBlock.start, nextBlock.length(), nextBlock.syntax->charFormat());
-                            if (scanBlock) {
-                                QMap<int, QPair<int, int>>::Iterator it = mScannedBlockSyntax.upperBound(nextBlock.start);
-                                while (it != mScannedBlockSyntax.end() && it.key() < nextBlock.end) {
-                                    int key = it.key();
-                                    ++it;
-                                    mScannedBlockSyntax.remove(key);
-                                }
-                                mScannedBlockSyntax.insert(nextBlock.end, QPair<int,int>(int(nextBlock.syntax->kind()), nextBlock.state.flavor));
-                            }
-                            i = nextBlock.end-1;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (blockData->foldCount()) {
-        QList<ParenthesesPos> blockPars = blockData->parentheses();
-        bool same = (nestingData.parentheses().size() == blockPars.size());
-        for (int i = 0; i < nestingData.parentheses().size() && same; ++i) {
-            same = (nestingData.parentheses().at(i).character == blockPars.at(i).character);
-        }
-        if (!same) emit needUnfold(textBlock);
-    }
-    blockData->setParentheses(nestingData);
-    textBlock.setUserData(blockData);
-    setCurrentBlockCRIndex(purgeCode(cri));
-
-    TDEB(true, text + "      _" + codeDeb(cri) + " [nesting " + QString::number(nestingData.impact()) + "]"
-         + (mCodes.at(cri).syntaxFlags.isNull() ? "" : " @" + mCodes.at(cri).syntaxFlags->value(flagSuffixName)))
-}
-
-void SyntaxHighlighter::syntaxKind(int position, int &intKind, int &flavor)
-{
-    mPositionForSyntaxKind = position;
-    mLastSyntaxKind = 0;
-    mLastFlavor = 0;
-    rehighlightBlock(document()->findBlock(position));
-    intKind = mLastSyntaxKind;
-    flavor = mLastFlavor;
-    mLastSyntaxKind = 0;
-}
-
-void SyntaxHighlighter::scanSyntax(const QTextBlock &block, QMap<int, QPair<int, int> > &blockSyntax, int pos)
-{
-    mScanBlockNr = block.blockNumber();
-    mScanPosInBlock = pos;
-    mScannedBlockSyntax.clear();
-    rehighlightBlock(block);
-    blockSyntax = mScannedBlockSyntax;
-    mScannedBlockSyntax.clear();
-    mScanBlockNr = -1;
-    mScanPosInBlock = -1;
-}
-
-void SyntaxHighlighter::syntaxDocAt(const QTextBlock &block, int pos, QStringList &syntaxDoc)
-{
-    QMap<int, QPair<int, int>> blockSyntax;
-    mScannedPosDoc = QStringList();
-    scanSyntax(block, blockSyntax, pos);
-    syntaxDoc = mScannedPosDoc;
-    mScannedPosDoc = QStringList();
-    for (QMap<int,QPair<int, int>>::ConstIterator it = blockSyntax.constBegin(); it != blockSyntax.constEnd(); ++it) {
-        if (it.key() > pos)
-            break;
-    }
-}
-
-void SyntaxHighlighter::syntaxFlagData(const QTextBlock &block, SyntaxFlag flag, QString &value)
-{
-    if (block.userState() < 0) return;
-    SyntaxFlagData *data = mCodes.at(block.userState()).syntaxFlags.get();
-    if (!data) return;
-    value = data->value(flag);
-}
-
-const QList<SyntaxKind> SyntaxHighlighter::cInvalidParenthesesSyntax = {
-    SyntaxKind::Dco,
-    SyntaxKind::DcoBody,
-    SyntaxKind::DcoComment,
-    SyntaxKind::Title,
-    SyntaxKind::String,
-    SyntaxKind::Assignment,
-    SyntaxKind::CommentLine,
-    SyntaxKind::CommentBlock,
-    SyntaxKind::CommentEndline,
-    SyntaxKind::CommentInline,
-    SyntaxKind::IgnoredBlock,
-    SyntaxKind::DeclarationSetType,
-    SyntaxKind::DeclarationVariableType,
-    SyntaxKind::Declaration,
-    SyntaxKind::IdentifierDescription,
-    SyntaxKind::Embedded,
-    SyntaxKind::EmbeddedEnd,
+const QHash<SyntaxKind, Theme::ColorSlot> SyntaxHighlighter::cKindColor = {
+    {SyntaxKind::Standard, Theme::Syntax_undefined},
+    {SyntaxKind::Dco, Theme::Syntax_dco},
+    {SyntaxKind::DcoBody, Theme::Syntax_dcoBody},
+    {SyntaxKind::DcoComment, Theme::Syntax_comment},
+    {SyntaxKind::Title, Theme::Syntax_title},
+    {SyntaxKind::IgnoredHead, Theme::Syntax_dcoBody},
+    {SyntaxKind::SubDCO, Theme::Syntax_dco},
+    {SyntaxKind::Formula, Theme::Syntax_formula},
+    {SyntaxKind::PutFormula, Theme::Syntax_formula},
+    {SyntaxKind::SolveBody, Theme::Syntax_neutral},
+    {SyntaxKind::OptionBody, Theme::Syntax_neutral},
+    {SyntaxKind::ExecuteBody, Theme::Syntax_neutral},
+    {SyntaxKind::SystemRunAttrib, Theme::Syntax_embedded},
+    {SyntaxKind::SystemCompileAttrib, Theme::Syntax_embedded},
+    {SyntaxKind::SystemCompileAttribR, Theme::Syntax_embedded},
+    {SyntaxKind::UserCompileAttrib, Theme::Syntax_embedded},
+    {SyntaxKind::Assignment, Theme::Syntax_formula},
+    {SyntaxKind::String, Theme::Syntax_assignLabel},
+    {SyntaxKind::CommentLine, Theme::Syntax_comment},
+    {SyntaxKind::CommentBlock, Theme::Syntax_comment},
+    {SyntaxKind::CommentEndline, Theme::Syntax_comment},
+    {SyntaxKind::IgnoredBlock, Theme::Syntax_neutral},
+    {SyntaxKind::AbortKey, Theme::Syntax_keyword},
+    {SyntaxKind::ExecuteKey, Theme::Syntax_keyword},
+    {SyntaxKind::ExecuteToolKey, Theme::Syntax_keyword},
+    {SyntaxKind::SolveKey, Theme::Syntax_keyword},
+    {SyntaxKind::OptionKey, Theme::Syntax_keyword},
+    {SyntaxKind::Semicolon, Theme::Syntax_neutral},
+    {SyntaxKind::CommaIdent, Theme::Syntax_neutral},
+    {SyntaxKind::Reserved, Theme::Syntax_keyword},
+    {SyntaxKind::Abort, Theme::Syntax_keyword},
+    {SyntaxKind::Execute, Theme::Syntax_keyword},
+    {SyntaxKind::ExecuteTool, Theme::Syntax_keyword},
+    {SyntaxKind::Solve, Theme::Syntax_keyword},
+    {SyntaxKind::Option, Theme::Syntax_keyword},
+    {SyntaxKind::Put, Theme::Syntax_keyword},
+    {SyntaxKind::Embedded, Theme::Syntax_keyword},
+    {SyntaxKind::EmbeddedEnd, Theme::Syntax_keyword},
+    {SyntaxKind::EmbeddedBody, Theme::Syntax_embedded},
+    {SyntaxKind::DeclarationSetType, Theme::Syntax_declaration},
+    {SyntaxKind::DeclarationVariableType, Theme::Syntax_declaration},
+    {SyntaxKind::Declaration, Theme::Syntax_declaration},
+    {SyntaxKind::Identifier, Theme::Syntax_identifier},
+    {SyntaxKind::IdentifierDim, Theme::Syntax_identifier},
+    {SyntaxKind::IdentifierDimEnd, Theme::Syntax_identifier},
+    {SyntaxKind::IdentifierDescription, Theme::Syntax_description},
+    {SyntaxKind::IdentifierAssignment, Theme::Syntax_assignLabel},
+    {SyntaxKind::AssignmentLabel, Theme::Syntax_assignLabel},
+    {SyntaxKind::AssignmentValue, Theme::Syntax_assignValue},
+    {SyntaxKind::IdentifierAssignmentEnd, Theme::Syntax_assignLabel},
+    {SyntaxKind::AssignmentSystemData, Theme::Syntax_assignLabel},
+    {SyntaxKind::IdentifierTableAssignmentColHead, Theme::Syntax_tableHeader},
+    {SyntaxKind::IdentifierTableAssignmentRowHead, Theme::Syntax_tableHeader},
+    {SyntaxKind::IdentifierTableAssignmentRow, Theme::Syntax_assignValue},
 };
-
-const QString SyntaxHighlighter::cValidParentheses("{[(}])/");
-const QString SyntaxHighlighter::cSpecialBlocks("\"\'\"\'"); // ("[\"\']\"\'");
-
-void SyntaxHighlighter::scanParentheses(const QString &text, SyntaxBlock block, SyntaxKind preKind, NestingData &nestingData)
-{
-    int start = block.start;
-    int len = block.length();
-    int flavor = block.state.flavor;
-    SyntaxKind kind = block.syntax->kind();
-    SyntaxKind postKind = block.next;
-
-    bool inBlock = false;
-    if (kind == SyntaxKind::Embedded) {
-        nestingData.addOpener('E', start);
-        return;
-    } else if (kind == SyntaxKind::Dco && postKind == SyntaxKind::EmbeddedBody) {
-        nestingData.addOpener('M', start);
-        return;
-    } else if (kind == SyntaxKind::EmbeddedEnd) {
-        nestingData.addCloser('e', start);
-        return;
-    } else if (preKind == SyntaxKind::EmbeddedBody && kind == SyntaxKind::Dco) {
-        nestingData.addCloser('m', start);
-        return;
-    } else if (kind == SyntaxKind::Dco) {
-        if (flavor > 0 && flavor <= cFlavorChars.size()) {
-            if (flavor%2)
-                nestingData.addOpener(cFlavorChars.at(flavor-1), start);
-            else
-                nestingData.addCloser(cFlavorChars.at(flavor-1), start);
-            return;
-        }
-    }
-    if (cInvalidParenthesesSyntax.contains(kind)) return;
-    for (int i = start; i < start+len; ++i) {
-        if (i >= text.length()) break;
-        int iPara = cValidParentheses.indexOf(text.at(i));
-        if (iPara == 6) {
-            if (kind == SyntaxKind::IdentifierAssignmentEnd) {
-                nestingData.addCloser('\\', i);
-            } else if (kind == SyntaxKind::IdentifierAssignment) {
-                nestingData.addOpener('/', i);
-            }
-        } else if (iPara >= 0) {
-            if (iPara<3)
-                nestingData.addOpener(text.at(i), i);
-            else
-                nestingData.addCloser(text.at(i), i);
-
-        }
-        int blockKind = cSpecialBlocks.indexOf(text.at(i));
-        if (!inBlock && blockKind >= 0 && blockKind < cSpecialBlocks.length()/2) {
-            int iEnd = text.indexOf(cSpecialBlocks.at(blockKind + cSpecialBlocks.length()/2), i+1);
-            i = (iEnd > 0) ? iEnd-1 : text.length()-1;
-            inBlock = true;
-        } else {
-            inBlock = false;
-        }
-    }
-    return;
-}
 
 const QMap<Theme::ColorSlot, Theme::ColorSlot> SyntaxHighlighter::cForeToBackground = {
     {Theme::Syntax_assignLabel, Theme::Syntax_assignLabel_bg},
@@ -454,122 +130,392 @@ const QMap<Theme::ColorSlot, Theme::ColorSlot> SyntaxHighlighter::cForeToBackgro
     {Theme::Syntax_tableHeader, Theme::Syntax_tableHeader_bg},
 };
 
-QColor backColor(int index) {
-    static QList<QColor> debColor { QColor(Qt::yellow).darker(105), QColor(Qt::cyan).lighter(170),
-                                    QColor(Qt::blue).lighter(180), QColor(Qt::green).lighter(170) };
-    index = (qAbs(index)-1) % debColor.size();
-    return debColor.at(index);
+SyntaxHighlighter::SyntaxHighlighter(QTextDocument *doc)
+    : QObject(doc)
+{
+    initFormats();
+    if (Settings *settings = Settings::settings()) {
+        setMaxLines(settings->toInt(skEdHighlightMaxLines));
+        mMaxLineLength = settings->toInt(skEdHighlightBound);
+    }
+
+    mWorker = new SyntaxWorker();
+    mWorker->moveToThread(acquireSyntaxThread());
+    connect(mWorker, &SyntaxWorker::linesHighlighted, this, &SyntaxHighlighter::linesHighlighted, Qt::QueuedConnection);
+    connect(mWorker, &SyntaxWorker::idle, this, &SyntaxHighlighter::workerIdle, Qt::QueuedConnection);
+    toWorker([rev = mRevision, max = mMaxLines, len = mMaxLineLength](SyntaxWorker *w) { w->setLimits(rev, max, len); });
+
+    setDocument(doc);
 }
 
-void SyntaxHighlighter::initKind(int debug, SyntaxAbstract *syntax, Theme::ColorSlot slot)
+SyntaxHighlighter::~SyntaxHighlighter()
 {
-    if (debug) syntax->charFormat().setBackground(backColor(debug));
-    else if (cForeToBackground.contains(slot)) {
-        QColor bkColor = Theme::color(cForeToBackground.value(slot));
-        if (bkColor != Theme::CAutoBackground) {
-            syntax->charFormat().setBackground(bkColor);
+    mDoc = nullptr;
+    disconnect(mWorker, nullptr, this, nullptr);
+    SyntaxWorker *worker = mWorker;
+    mWorker = nullptr;
+    // waits until the worker finished its current chunk
+    QMetaObject::invokeMethod(worker, [worker]() { delete worker; }, Qt::BlockingQueuedConnection);
+    releaseSyntaxThread();
+}
+
+template<typename Func>
+void SyntaxHighlighter::toWorker(Func &&func)
+{
+    if (!mWorker) return;
+    SyntaxWorker *worker = mWorker;
+    QMetaObject::invokeMethod(worker, [worker, func = std::forward<Func>(func)]() { func(worker); },
+                              Qt::QueuedConnection);
+}
+
+void SyntaxHighlighter::connectDocument(bool connect)
+{
+    if (!mDoc) return;
+    if (connect)
+        QObject::connect(mDoc, &QTextDocument::contentsChange, this, &SyntaxHighlighter::contentsChange,
+                         Qt::UniqueConnection);
+    else
+        QObject::disconnect(mDoc, &QTextDocument::contentsChange, this, &SyntaxHighlighter::contentsChange);
+}
+
+void SyntaxHighlighter::setDocument(QTextDocument *doc, bool wipe)
+{
+    if (mDoc) {
+        connectDocument(false);
+        if (wipe) {
+            QTextCursor cursor(mDoc);
+            cursor.beginEditBlock();
+            for (QTextBlock block = mDoc->begin(); block.isValid(); block = block.next())
+                block.layout()->clearFormats();
+            cursor.endEditBlock();
         }
     }
-    syntax->assignColorSlot(slot);
-
-    // TODO(JM) check if mSingleLineKinds can be left out of mKinds because the code won't be passed to the next line
-//    if (!mSingleLineKinds.contains(syntax->kind())) {}
-    mKinds.insert(syntax->kind(), syntax);
-//    addCode(mKinds.length()-1, 0, 0);
+    mDoc = doc;
+    if (mDoc && !mPaused) {
+        connectDocument(true);
+        resync();
+    } else {
+        mLines.clear();
+        mEditLog.clear();
+        ++mRevision;
+        toWorker([rev = mRevision](SyntaxWorker *w) { w->setText(rev, QStringList()); });
+    }
 }
 
-void SyntaxHighlighter::initKind(SyntaxAbstract *syntax, Theme::ColorSlot slot)
+QTextDocument *SyntaxHighlighter::document() const
 {
-    initKind(false, syntax, slot);
+    return mDoc;
+}
+
+void SyntaxHighlighter::pause()
+{
+    if (!mDoc) return;
+    connectDocument(false);
+    mPaused = true;
+}
+
+void SyntaxHighlighter::resume()
+{
+    if (!mDoc) return;
+    mPaused = false;
+    connectDocument(true);
+    resync();
+    rehighlight();
+}
+
+void SyntaxHighlighter::resync()
+{
+    if (!mDoc) return;
+    QStringList lines;
+    lines.reserve(mDoc->blockCount());
+    for (QTextBlock block = mDoc->begin(); block.isValid(); block = block.next())
+        lines << block.text();
+    mLines = QList<LineSyntaxPtr>(lines.size());
+    ++mRevision;
+    mEditLog << LineEdit{mRevision, 0, INT_MAX, int(lines.size())};
+    mIdle = false;
+    toWorker([rev = mRevision, lines](SyntaxWorker *w) { w->setText(rev, lines); });
+}
+
+int SyntaxHighlighter::maxLines() const
+{
+    return mMaxLines;
+}
+
+bool SyntaxHighlighter::setMaxLines(int newMaxLines)
+{
+    if (newMaxLines < 0) newMaxLines = -1;
+    if (newMaxLines == mMaxLines) return false;
+    mMaxLines = newMaxLines;
+    return true;
+}
+
+void SyntaxHighlighter::rehighlight()
+{
+    if (Settings *settings = Settings::settings()) {
+        setMaxLines(settings->toInt(skEdHighlightMaxLines));
+        mMaxLineLength = settings->toInt(skEdHighlightBound);
+    }
+    if (!mCompleted) mCompletePending = true;
+    mIdle = false;
+    // a new revision ensures that an idle signal of a former revision isn't taken as completion
+    ++mRevision;
+    toWorker([rev = mRevision, max = mMaxLines, len = mMaxLineLength](SyntaxWorker *w) { w->setLimits(rev, max, len); });
+}
+
+void SyntaxHighlighter::rehighlightBlock(const QTextBlock &block)
+{
+    if (!block.isValid() || block.document() != mDoc) return;
+    // repaint immediately (e.g. used by TextMarks), the syntax only changes if the worker reports a difference
+    mDoc->markContentsDirty(block.position(), block.length());
+    mIdle = false;
+    toWorker([line = block.blockNumber()](SyntaxWorker *w) { w->rehighlight(line, line); });
+}
+
+void SyntaxHighlighter::initFormats()
+{
+    mFormats.clear();
+    for (auto it = cKindColor.constBegin(); it != cKindColor.constEnd(); ++it) {
+        const Theme::ColorSlot slot = it.value();
+        QTextCharFormat format;
+        if (cForeToBackground.contains(slot)) {
+            QColor bkColor = Theme::color(cForeToBackground.value(slot));
+            if (bkColor != Theme::CAutoBackground)
+                format.setBackground(bkColor);
+        }
+        format.setProperty(QTextFormat::UserProperty, int(it.key()));
+        QColor color = toColor(slot);
+        format.setForeground(color.isValid() ? color : QColor(Qt::black));
+        format.setFontWeight(Theme::hasFlag(slot, Theme::fBold) ? QFont::Bold : QFont::Normal);
+        format.setFontItalic(Theme::hasFlag(slot, Theme::fItalic));
+        mFormats.insert(it.key(), format);
+    }
+    mErrorFormat = QTextCharFormat();
+    mErrorFormat.setUnderlineColor(Theme::color(Theme::Normal_Red));
+    mErrorFormat.setUnderlineStyle(QTextCharFormat::WaveUnderline);
 }
 
 bool SyntaxHighlighter::reloadColors()
 {
-    bool changed = false;
-    for (SyntaxAbstract* syntax: std::as_const(mKinds)) {
-        if (syntax->assignColorSlot(syntax->colorSlot()))
-            changed = true;
+    const QHash<SyntaxKind, QTextCharFormat> oldFormats = mFormats;
+    const QTextCharFormat oldError = mErrorFormat;
+    initFormats();
+    if (oldFormats == mFormats && oldError == mErrorFormat)
+        return false;
+    // re-apply the known syntax with the new formats
+    if (mDoc) {
+        mApplying = true;
+        int line = 0;
+        for (QTextBlock block = mDoc->begin(); block.isValid() && line < mLines.size(); block = block.next(), ++line) {
+            if (const LineSyntaxPtr &syntax = mLines.at(line))
+                applySyntax(block, *syntax);
+        }
+        mApplying = false;
     }
-    return changed;
+    return true;
 }
 
-int SyntaxHighlighter::addCode(BlockCode code, const SyntaxFlags &synFlags, CodeRelationIndex parentIndex)
+void SyntaxHighlighter::contentsChange(int from, int charsRemoved, int charsAdded)
 {
-    CodeRelation sc(code, synFlags, parentIndex);
-    if (code.code() < 0)
-        EXCEPT() << "Can't generate code for invalid BlockCode";
-    int index = mCodes.indexOf(sc);
-    if (index >= 0)
-        return index;
-    mCodes << sc;
-    return mCodes.length()-1;
-}
+    Q_UNUSED(charsRemoved)
+    if (!mDoc || mApplying || mPaused) return;
+    QTextBlock fromBlock = mDoc->findBlock(from);
+    if (!fromBlock.isValid()) fromBlock = mDoc->lastBlock();
+    QTextBlock toBlock = mDoc->findBlock(from + charsAdded);
+    if (!toBlock.isValid()) toBlock = mDoc->lastBlock();
 
-CodeRelationIndex SyntaxHighlighter::getCode(CodeRelationIndex cri, SyntaxShift shift, const SyntaxBlock &block, const SyntaxFlags &synFlags, int nest)
-{
-    Q_UNUSED(nest)
-    cri = qBound(0, cri, mCodes.size());
-    if (shift == SyntaxShift::skip) {
-        return cri;
-    } else if (shift == SyntaxShift::out) {
-        return mCodes.at(cri).prevCodeRelIndex;
-    } else if (shift == SyntaxShift::in) {
-        return addCode(BlockCode(block.next, block.state.flavor), synFlags, cri);
-    } else if (shift == SyntaxShift::shift) {
-        return addCode(BlockCode(block.syntax->kind(), block.state.flavor), synFlags, mCodes.at(cri).prevCodeRelIndex);
+    const int fromLine = fromBlock.blockNumber();
+    const int added = toBlock.blockNumber() - fromLine + 1;
+    const int newCount = mDoc->blockCount();
+    const int oldCount = int(mLines.size());
+    const int removed = added - (newCount - oldCount);
+    if (removed < 0 || fromLine + removed > oldCount) {
+        // the line list is out of sync with the document
+        resync();
+        return;
     }
 
-    // SyntaxShift::reset
-    while (mCodes.at(cri).blockCode.kind() != SyntaxKind::Standard) {
-        cri = mCodes.at(cri).prevCodeRelIndex;
+    QStringList newLines;
+    newLines.reserve(added);
+    for (QTextBlock block = fromBlock; block.isValid(); block = block.next()) {
+        newLines << block.text();
+        if (block == toBlock) break;
     }
-    return cri;
+
+    // all touched lines are pending until the worker reports them
+    mLines.remove(fromLine, removed);
+    mLines.insert(fromLine, added, LineSyntaxPtr());
+
+    ++mRevision;
+    mEditLog << LineEdit{mRevision, fromLine, removed, added};
+    mIdle = false;
+    toWorker([rev = mRevision, fromLine, removed, newLines](SyntaxWorker *w) {
+        w->editLines(rev, fromLine, removed, newLines);
+    });
 }
 
-int SyntaxHighlighter::purgeCode(CodeRelationIndex cri)
+int SyntaxHighlighter::mapLine(int line, int revision) const
 {
-    if (cri < 0) return 0;
-    SyntaxKind kind = mCodes.at(cri).blockCode.kind();
-    while (mSingleLineKinds.contains(kind) && kind != SyntaxKind::Standard) {
-        cri = mCodes.at(cri).prevCodeRelIndex;
-        kind = mCodes.at(cri).blockCode.kind();
+    for (const LineEdit &edit : mEditLog) {
+        if (edit.revision <= revision || line < edit.fromLine) continue;
+        if (line - edit.fromLine < edit.removed) return -1; // the line has been replaced
+        line += edit.added - edit.removed;
     }
-    return cri;
+    return line;
 }
 
-QString SyntaxHighlighter::codeDeb(CodeRelationIndex cri)
+void SyntaxHighlighter::pruneEditLog(int revision)
 {
-    QString res = QString("%1|").arg(cri) + syntaxKindName(mCodes.at(cri).blockCode.kind());
-    while (cri > 0 && cri != mCodes.at(cri).prevCodeRelIndex) {
-        cri = mCodes.at(cri).prevCodeRelIndex;
-        res = syntaxKindName(mCodes.at(cri).blockCode.kind()) + "["
-                + QString::number(mCodes.at(cri).blockCode.flavor()) + "], " + res;
+    // the results of the worker arrive in order, so older revisions won't be reported anymore
+    while (!mEditLog.isEmpty() && mEditLog.first().revision <= revision)
+        mEditLog.removeFirst();
+}
+
+void SyntaxHighlighter::linesHighlighted(int revision, int fromLine, const QList<LineSyntaxPtr> &lines)
+{
+    if (!mDoc || mPaused) return;
+    mApplying = true;
+    QTextBlock block;
+    int blockLine = -2;
+    for (int i = 0; i < lines.size(); ++i) {
+        const int line = mapLine(fromLine + i, revision);
+        if (line < 0 || line >= mLines.size()) continue;
+        const LineSyntaxPtr &current = mLines.at(line);
+        if (current && current->revision > revision) continue;  // a newer result is already known
+        mLines[line] = lines.at(i);
+        block = (line == blockLine + 1 && block.isValid()) ? block.next() : mDoc->findBlockByNumber(line);
+        blockLine = line;
+        applySyntax(block, *lines.at(i));
+    }
+    mApplying = false;
+    pruneEditLog(revision);
+}
+
+void SyntaxHighlighter::workerIdle(int revision)
+{
+    pruneEditLog(revision);
+    if (revision != mRevision || mPaused) return;
+    mIdle = true;
+    emit idle();
+    if (mCompletePending) {
+        mCompletePending = false;
+        mCompleted = true;
+        emit completed();
+    }
+}
+
+void SyntaxHighlighter::applySyntax(const QTextBlock &block, const LineSyntax &syntax)
+{
+    if (!block.isValid()) return;
+
+    // apply the formats (based on QSyntaxHighlighterPrivate::applyFormatChanges)
+    QTextLayout *layout = block.layout();
+    const QList<QTextLayout::FormatRange> oldRanges = layout->formats();
+    QList<QTextLayout::FormatRange> ranges;
+    const int preeditAreaStart = layout->preeditAreaPosition();
+    const int preeditAreaLength = int(layout->preeditAreaText().length());
+    if (preeditAreaLength != 0) {
+        for (const QTextLayout::FormatRange &range : oldRanges) {
+            if (range.start >= preeditAreaStart && range.start + range.length <= preeditAreaStart + preeditAreaLength)
+                ranges << range;
+        }
+    }
+    for (const SyntaxRange &sr : syntax.ranges) {
+        QTextLayout::FormatRange range;
+        range.start = sr.start;
+        range.length = sr.length;
+        range.format = sr.error ? mErrorFormat : mFormats.value(sr.kind);
+        if (preeditAreaLength != 0) {
+            if (range.start >= preeditAreaStart)
+                range.start += preeditAreaLength;
+            else if (range.start + range.length >= preeditAreaStart)
+                range.length += preeditAreaLength;
+        }
+        ranges << range;
+    }
+    if (ranges != oldRanges) {
+        layout->setFormats(ranges);
+        mDoc->markContentsDirty(block.position(), block.length());
+    }
+
+    // apply the nesting data
+    if (syntax.state != LineSyntax::Highlighted) return;
+    BlockData *blockData = BlockData::fromTextBlock(block);
+    if (!blockData) {
+        blockData = new BlockData();
+        QTextBlock(block).setUserData(blockData);
+    }
+    if (blockData->foldCount()) {
+        const QList<ParenthesesPos> blockPars = blockData->parentheses();
+        const QList<ParenthesesPos> newPars = syntax.nesting.parentheses();
+        bool same = (newPars.size() == blockPars.size());
+        for (int i = 0; i < newPars.size() && same; ++i)
+            same = (newPars.at(i).character == blockPars.at(i).character);
+        if (!same) emit needUnfold(block);
+    }
+    blockData->setParentheses(syntax.nesting);
+}
+
+LineSyntaxPtr SyntaxHighlighter::lineSyntax(int line) const
+{
+    if (line < 0 || line >= mLines.size()) return LineSyntaxPtr();
+    return mLines.at(line);
+}
+
+LineSyntaxPtr SyntaxHighlighter::currentLineSyntax(int line)
+{
+    if (!mDoc || line < 0 || line >= mLines.size()) return LineSyntaxPtr();
+    if (mLines.at(line) || mPaused || !mWorker) return mLines.at(line);
+
+    // All changes have been posted to the worker before, so it has the same lines as the document
+    LineSyntaxPtr res;
+    SyntaxWorker *worker = mWorker;
+    QMetaObject::invokeMethod(worker, [worker, line, &res]() { res = worker->syntaxOfLine(line); },
+                              Qt::BlockingQueuedConnection);
+    if (res) {
+        mLines[line] = res;
+        mApplying = true;
+        applySyntax(mDoc->findBlockByNumber(line), *res);
+        mApplying = false;
     }
     return res;
 }
 
-void SyntaxHighlighter::syntaxDebug(const SyntaxBlock &syntaxBlock, const QString &syntaxName, int prevFlavor)
+void SyntaxHighlighter::syntaxKind(int position, int &intKind, int &flavor)
 {
-#ifdef SYNTAXDEBUG
-    if (syntaxBlock.syntax)
-        DEB() << QString(syntaxBlock.start, ' ') << QString(syntaxBlock.length(), '.') << " "
-              << syntaxBlock.syntax->name() << " flav_" << prevFlavor << "  (tail from " << syntaxName << ")";
-#else
-    Q_UNUSED(syntaxBlock)
-    Q_UNUSED(syntaxName)
-    Q_UNUSED(prevFlavor)
-#endif
+    intKind = 0;
+    flavor = 0;
+    if (!mDoc) return;
+    QTextBlock block = mDoc->findBlock(position);
+    if (!block.isValid()) return;
+    if (LineSyntaxPtr syntax = currentLineSyntax(block.blockNumber()))
+        intKind = syntax->kindAt(position - block.position(), &flavor);
 }
 
-void SyntaxHighlighter::syntaxDebug(const QString &text)
+void SyntaxHighlighter::scanSyntax(const QTextBlock &block, QMap<int, QPair<int, int> > &blockSyntax, int pos)
 {
-#ifdef SYNTAXDEBUG
-    DEB() << text;
-#else
-    Q_UNUSED(text)
-#endif
+    Q_UNUSED(pos)
+    blockSyntax.clear();
+    if (!block.isValid() || block.document() != mDoc) return;
+    if (LineSyntaxPtr syntax = currentLineSyntax(block.blockNumber()))
+        blockSyntax = syntax->blockSyntaxMap();
 }
 
+void SyntaxHighlighter::syntaxDocAt(const QTextBlock &block, int pos, QStringList &syntaxDoc)
+{
+    syntaxDoc.clear();
+    if (!block.isValid() || block.document() != mDoc) return;
+    if (LineSyntaxPtr syntax = currentLineSyntax(block.blockNumber()))
+        syntaxDoc = syntax->docAt(pos);
+}
+
+void SyntaxHighlighter::syntaxFlagData(const QTextBlock &block, SyntaxFlag flag, QString &value)
+{
+    if (!block.isValid() || block.document() != mDoc) return;
+    LineSyntaxPtr syntax = currentLineSyntax(block.blockNumber());
+    if (syntax && syntax->hasFlags)
+        value = syntax->flags.value(flag);
+}
 
 } // namespace syntax
 } // namespace studio

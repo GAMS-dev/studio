@@ -304,13 +304,14 @@ SOURCES += \
     support/updatewidget.cpp \
     support/versioninfoloader.cpp \
     svgengine.cpp \
-    syntax/basehighlighter.cpp \
     syntax/blockdata.cpp \
     syntax/htmlconverter.cpp \
     syntax/syntaxdeclaration.cpp \
+    syntax/syntaxengine.cpp \
     syntax/syntaxformats.cpp \
     syntax/syntaxhighlighter.cpp \
     syntax/syntaxidentifier.cpp \
+    syntax/syntaxworker.cpp \
     syntax/systemloghighlighter.cpp \
     syntax/textmark.cpp \
     syntax/textmarkrepo.cpp \
@@ -562,15 +563,16 @@ HEADERS += \
     support/versioninfoloader.h \
     svgengine.h \
     syntax.h \
-    syntax/basehighlighter.h \
     syntax/blockcode.h \
     syntax/blockdata.h \
     syntax/htmlconverter.h \
     syntax/syntaxcommon.h \
     syntax/syntaxdeclaration.h \
+    syntax/syntaxengine.h \
     syntax/syntaxformats.h \
     syntax/syntaxhighlighter.h \
     syntax/syntaxidentifier.h \
+    syntax/syntaxworker.h \
     syntax/systemloghighlighter.h \
     syntax/textmark.h \
     syntax/textmarkrepo.h \

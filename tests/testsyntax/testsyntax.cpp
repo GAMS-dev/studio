@@ -1,0 +1,391 @@
+/**
+ * GAMS Studio
+ *
+ * Copyright (c) 2017-2026 GAMS Software GmbH <support@gams.com>
+ * Copyright (c) 2017-2026 GAMS Development Corp. <support@gams.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+#include "testsyntax.h"
+#include "syntax/syntaxengine.h"
+#include "syntax/syntaxworker.h"
+#include "syntax/syntaxhighlighter.h"
+
+#include <QSignalSpy>
+#include <QTextDocument>
+#include <QTextCursor>
+#include <QTextLayout>
+#include <QPlainTextDocumentLayout>
+#include <QRandomGenerator>
+
+using namespace gams::studio;
+using namespace gams::studio::syntax;
+
+namespace {
+
+const QStringList cModel {
+    "* a comment line",
+    "Set i 'cities' / a, b /;",
+    "$onText",
+    "inside of a comment block",
+    "$offText",
+    "Parameter p(i);",
+    "p(i) = 1;",
+};
+
+/// Highlights the lines sequentially with a fresh engine: the reference result
+QList<LineSyntax> referenceSyntax(const QStringList &lines)
+{
+    SyntaxEngine engine;
+    QList<LineSyntax> res;
+    CodeRelationIndex code = 0;
+    for (const QString &line : lines) {
+        LineSyntax syntax;
+        code = engine.highlightLine(line, code, syntax);
+        res << syntax;
+    }
+    return res;
+}
+
+bool hasKind(const LineSyntax &syntax, SyntaxKind kind)
+{
+    for (const SyntaxRange &range : syntax.ranges)
+        if (range.kind == kind) return true;
+    return false;
+}
+
+/// Collects the results of a worker by line
+class WorkerResults : public QObject
+{
+public:
+    QHash<int, LineSyntaxPtr> lines;
+    int emitted = 0;
+    explicit WorkerResults(SyntaxWorker *worker) {
+        connect(worker, &SyntaxWorker::linesHighlighted, this,
+                [this](int, int fromLine, const QList<LineSyntaxPtr> &syntax) {
+            for (int i = 0; i < syntax.size(); ++i)
+                lines.insert(fromLine + i, syntax.at(i));
+            emitted += int(syntax.size());
+        });
+    }
+};
+
+bool waitIdle(SyntaxWorker &worker)
+{
+    QSignalSpy spy(&worker, &SyntaxWorker::idle);
+    return worker.isIdle() || spy.wait(5000);
+}
+
+bool waitIdle(SyntaxHighlighter &hl)
+{
+    QSignalSpy spy(&hl, &SyntaxHighlighter::idle);
+    return hl.isIdle() || spy.wait(5000);
+}
+
+QTextDocument *createDocument(const QStringList &lines, QObject *parent)
+{
+    QTextDocument *doc = new QTextDocument(parent);
+    doc->setDocumentLayout(new QPlainTextDocumentLayout(doc));
+    doc->setPlainText(lines.join('\n'));
+    return doc;
+}
+
+QStringList documentLines(QTextDocument *doc)
+{
+    QStringList res;
+    for (QTextBlock block = doc->begin(); block.isValid(); block = block.next())
+        res << block.text();
+    return res;
+}
+
+} // namespace
+
+// ----------------------------------------------------------------------------------------------------------
+// SyntaxEngine
+// ----------------------------------------------------------------------------------------------------------
+
+void TestSyntax::testEngine_commentLine()
+{
+    SyntaxEngine engine;
+    LineSyntax syntax;
+    CodeRelationIndex code = engine.highlightLine("* a comment", 0, syntax);
+    QCOMPARE(syntax.state, LineSyntax::Highlighted);
+    QCOMPARE(code, 0);
+    QCOMPARE(syntax.ranges.size(), 1);
+    QCOMPARE(syntax.ranges.first().kind, SyntaxKind::CommentLine);
+    QCOMPARE(syntax.ranges.first().start, 0);
+    QCOMPARE(syntax.ranges.first().length, 11);
+}
+
+void TestSyntax::testEngine_commentBlockState()
+{
+    QList<LineSyntax> syntax = referenceSyntax(cModel);
+    QVERIFY(hasKind(syntax.at(3), SyntaxKind::CommentBlock));
+    QVERIFY(!hasKind(syntax.at(5), SyntaxKind::CommentBlock));
+    QVERIFY(!hasKind(syntax.at(1), SyntaxKind::CommentBlock));
+}
+
+void TestSyntax::testEngine_maxLineLength()
+{
+    SyntaxEngine engine;
+    LineSyntax syntax;
+    engine.highlightLine("* a comment", 0, syntax, 5);
+    QCOMPARE(syntax.state, LineSyntax::TooLong);
+    QVERIFY(syntax.ranges.isEmpty());
+}
+
+void TestSyntax::testEngine_kindAt()
+{
+    SyntaxEngine engine;
+    LineSyntax syntax;
+    engine.highlightLine("* a comment", 0, syntax);
+    QCOMPARE(syntax.kindAt(3), int(SyntaxKind::CommentLine));
+    QVERIFY(!syntax.blockSyntax.isEmpty());
+    QCOMPARE(syntax.blockSyntaxMap().first().first, int(SyntaxKind::Standard));
+
+    // the DCO provides a documentation
+    engine.highlightLine("$onText", 0, syntax);
+    QCOMPARE(syntax.kindAt(1), int(SyntaxKind::Dco));
+    QStringList doc = syntax.docAt(2);
+    QCOMPARE(doc.size(), 2);
+    QCOMPARE(doc.first().toLower(), QString("$ontext"));
+}
+
+// ----------------------------------------------------------------------------------------------------------
+// SyntaxWorker
+// ----------------------------------------------------------------------------------------------------------
+
+void TestSyntax::testWorker_setText()
+{
+    SyntaxWorker worker;
+    WorkerResults results(&worker);
+    worker.setText(1, cModel);
+    QVERIFY(waitIdle(worker));
+    QCOMPARE(worker.lineCount(), cModel.size());
+    QCOMPARE(results.lines.size(), cModel.size());
+
+    QList<LineSyntax> reference = referenceSyntax(cModel);
+    for (int i = 0; i < cModel.size(); ++i) {
+        QCOMPARE(results.lines.value(i)->revision, 1);
+        QCOMPARE(results.lines.value(i)->ranges, reference.at(i).ranges);
+    }
+}
+
+void TestSyntax::testWorker_editPropagates()
+{
+    SyntaxWorker worker;
+    WorkerResults results(&worker);
+    worker.setText(1, cModel);
+    QVERIFY(waitIdle(worker));
+    results.lines.clear();
+
+    // replacing the "$offText" extends the comment block up to the end
+    worker.editLines(2, 4, 1, QStringList() << "no end");
+    QVERIFY(waitIdle(worker));
+    QVERIFY(hasKind(*results.lines.value(5), SyntaxKind::CommentBlock));
+    QVERIFY(hasKind(*results.lines.value(6), SyntaxKind::CommentBlock));
+    QCOMPARE(results.lines.value(6)->revision, 2);
+}
+
+void TestSyntax::testWorker_propagationStops()
+{
+    SyntaxWorker worker;
+    WorkerResults results(&worker);
+    worker.setText(1, cModel);
+    QVERIFY(waitIdle(worker));
+    results.lines.clear();
+
+    // a change inside of the comment block doesn't affect the lines after the block
+    worker.editLines(2, 3, 1, QStringList() << "changed comment");
+    QVERIFY(waitIdle(worker));
+    QVERIFY(results.lines.contains(3));
+    QVERIFY(!results.lines.contains(5));
+    QVERIFY(!results.lines.contains(6));
+
+    // inserting lines shifts the following ones
+    worker.editLines(3, 0, 1, QStringList() << "* new" << "* a comment line");
+    QVERIFY(waitIdle(worker));
+    QCOMPARE(worker.lineCount(), cModel.size() + 1);
+}
+
+void TestSyntax::testWorker_maxLines()
+{
+    SyntaxWorker worker;
+    WorkerResults results(&worker);
+    worker.setLimits(0, 3, -1);
+    worker.setText(1, cModel);
+    QVERIFY(waitIdle(worker));
+    QCOMPARE(results.lines.value(0)->state, LineSyntax::Highlighted);
+    QCOMPARE(results.lines.value(2)->state, LineSyntax::Highlighted);
+    // a new text has no formats, so lines out of limits aren't reported
+    QVERIFY(!results.lines.contains(3));
+
+    // reducing the limit reports formerly highlighted lines once as unformatted (to remove their formats)
+    results.lines.clear();
+    worker.setLimits(1, 2, -1);
+    QVERIFY(waitIdle(worker));
+    QVERIFY(results.lines.contains(2));
+    QCOMPARE(results.lines.value(2)->state, LineSyntax::Unformatted);
+    QVERIFY(results.lines.value(2)->ranges.isEmpty());
+    QVERIFY(!results.lines.contains(3));
+
+    results.lines.clear();
+    worker.rehighlight();
+    QVERIFY(waitIdle(worker));
+    QVERIFY(!results.lines.contains(2));
+}
+
+void TestSyntax::testWorker_syntaxOfLine()
+{
+    SyntaxWorker worker;
+    worker.setText(1, cModel);
+    // without processing the queue: the line is highlighted on demand
+    LineSyntaxPtr syntax = worker.syntaxOfLine(0);
+    QVERIFY(syntax);
+    QCOMPARE(syntax->kindAt(2), int(SyntaxKind::CommentLine));
+    QVERIFY(!worker.syntaxOfLine(cModel.size()));
+    QVERIFY(waitIdle(worker));
+}
+
+// ----------------------------------------------------------------------------------------------------------
+// SyntaxHighlighter
+// ----------------------------------------------------------------------------------------------------------
+
+void TestSyntax::testHighlighter_initial()
+{
+    QObject parent;
+    QTextDocument *doc = createDocument(cModel, &parent);
+    SyntaxHighlighter hl(doc);
+    QVERIFY(waitIdle(hl));
+    QCOMPARE(hl.lineCount(), cModel.size());
+    QList<LineSyntax> reference = referenceSyntax(cModel);
+    for (int i = 0; i < cModel.size(); ++i) {
+        QVERIFY(hl.lineSyntax(i));
+        QCOMPARE(hl.lineSyntax(i)->ranges, reference.at(i).ranges);
+    }
+}
+
+void TestSyntax::testHighlighter_edit()
+{
+    QObject parent;
+    QTextDocument *doc = createDocument(cModel, &parent);
+    SyntaxHighlighter hl(doc);
+    QVERIFY(waitIdle(hl));
+
+    QTextCursor cursor(doc->findBlockByNumber(4));
+    cursor.select(QTextCursor::BlockUnderCursor);
+    cursor.removeSelectedText();  // removes "$offText" incl. the preceding line break
+    QCOMPARE(hl.lineCount(), cModel.size() - 1);
+    QVERIFY(!hl.isIdle());
+    QVERIFY(waitIdle(hl));
+    QVERIFY(hasKind(*hl.lineSyntax(5), SyntaxKind::CommentBlock));
+
+    cursor.insertText("\n$offText");
+    QCOMPARE(hl.lineCount(), cModel.size());
+    QVERIFY(waitIdle(hl));
+    QList<LineSyntax> reference = referenceSyntax(cModel);
+    for (int i = 0; i < cModel.size(); ++i)
+        QCOMPARE(hl.lineSyntax(i)->ranges, reference.at(i).ranges);
+}
+
+void TestSyntax::testHighlighter_formatsApplied()
+{
+    QObject parent;
+    QTextDocument *doc = createDocument(cModel, &parent);
+    SyntaxHighlighter hl(doc);
+    QVERIFY(waitIdle(hl));
+    QList<QTextLayout::FormatRange> formats = doc->firstBlock().layout()->formats();
+    QCOMPARE(formats.size(), 1);
+    QCOMPARE(formats.first().format.property(QTextFormat::UserProperty).toInt(), int(SyntaxKind::CommentLine));
+    QVERIFY(BlockData::fromTextBlock(doc->findBlockByNumber(1)));
+}
+
+void TestSyntax::testHighlighter_syncQueryAfterEdit()
+{
+    QObject parent;
+    QTextDocument *doc = createDocument(cModel, &parent);
+    SyntaxHighlighter hl(doc);
+    QVERIFY(waitIdle(hl));
+
+    QTextCursor cursor(doc->findBlockByNumber(6));
+    cursor.insertText("* ");
+    QVERIFY(!hl.lineSyntax(6));  // pending
+    int kind = 0;
+    int flavor = 0;
+    hl.syntaxKind(doc->findBlockByNumber(6).position() + 3, kind, flavor);
+    QCOMPARE(kind, int(SyntaxKind::CommentLine));
+    QVERIFY(hl.lineSyntax(6));
+
+    QMap<int, QPair<int,int>> blockSyntax;
+    hl.scanSyntax(doc->findBlockByNumber(6), blockSyntax);
+    QVERIFY(!blockSyntax.isEmpty());
+    QVERIFY(waitIdle(hl));
+}
+
+void TestSyntax::testHighlighter_pauseResume()
+{
+    QObject parent;
+    QTextDocument *doc = createDocument(cModel, &parent);
+    SyntaxHighlighter hl(doc);
+    QSignalSpy completed(&hl, &SyntaxHighlighter::completed);
+    QVERIFY(waitIdle(hl));
+
+    hl.pause();
+    QStringList lines = cModel;
+    lines.prepend("$onText");
+    doc->setPlainText(lines.join('\n'));
+    hl.resume();
+    QCOMPARE(hl.lineCount(), lines.size());
+    QVERIFY(waitIdle(hl));
+    QCOMPARE(completed.count(), 1);
+    QList<LineSyntax> reference = referenceSyntax(lines);
+    for (int i = 0; i < lines.size(); ++i)
+        QCOMPARE(hl.lineSyntax(i)->ranges, reference.at(i).ranges);
+}
+
+void TestSyntax::testHighlighter_randomEdits()
+{
+    QObject parent;
+    QStringList model = cModel;
+    for (int i = 0; i < 20; ++i) model << cModel;
+    QTextDocument *doc = createDocument(model, &parent);
+    SyntaxHighlighter hl(doc);
+
+    const QStringList snippets {"\n", "$onText\n", "$offText\n", "* ", "x", "/", "'", ";\n", "Set j;\n"};
+    QRandomGenerator rand(4711);
+    for (int i = 0; i < 300; ++i) {
+        QTextCursor cursor(doc);
+        cursor.setPosition(rand.bounded(doc->characterCount() - 1));
+        if (rand.bounded(3) == 0) {
+            int len = rand.bounded(30);
+            cursor.setPosition(qMin(cursor.position() + len, doc->characterCount() - 1), QTextCursor::KeepAnchor);
+            cursor.removeSelectedText();
+        } else {
+            cursor.insertText(snippets.at(rand.bounded(snippets.size())));
+        }
+        QCOMPARE(hl.lineCount(), doc->blockCount());
+        if (i % 7 == 0) QCoreApplication::processEvents();  // let some results arrive in between
+    }
+    QVERIFY(waitIdle(hl));
+
+    QStringList lines = documentLines(doc);
+    QList<LineSyntax> reference = referenceSyntax(lines);
+    for (int i = 0; i < lines.size(); ++i) {
+        LineSyntaxPtr syntax = hl.lineSyntax(i);
+        QVERIFY2(syntax, qPrintable(QString("line %1 has no syntax").arg(i)));
+        QVERIFY2(syntax->ranges == reference.at(i).ranges, qPrintable(QString("line %1: %2").arg(i).arg(lines.at(i))));
+    }
+}
+
+QTEST_MAIN(TestSyntax)

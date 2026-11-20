@@ -20,93 +20,105 @@
 #ifndef SYNTAXHIGHLIGHTER_H
 #define SYNTAXHIGHLIGHTER_H
 
+#include <QObject>
 #include <QSyntaxHighlighter>
-#include "basehighlighter.h"
-#include "syntaxformats.h"
-#include "blockcode.h"
+#include <QTextDocument>
+#include <QTextBlock>
+#include <QTextCharFormat>
+#include "syntaxengine.h"
 #include "logger.h"
 #include "theme.h"
-#include "blockdata.h"
 
 namespace gams {
 namespace studio {
-
-struct ParenthesesPos;
-typedef int CodeRelationIndex;
-
 namespace syntax {
 
-class SyntaxHighlighter : public BaseHighlighter
+class SyntaxWorker;
+
+/// \brief The SyntaxHighlighter connects a QTextDocument to a SyntaxWorker running in the syntax thread.
+///
+/// The highlighter lives in the GUI thread. It passes all changes of the document to the worker and holds the
+/// syntax of each line as reported back by the worker. When results arrive it applies the text formats and the
+/// nesting data (BlockData) to the document.
+///
+/// The synchronous queries (syntaxKind, scanSyntax, ...) are answered from the line list. If the line has been
+/// changed and the worker didn't report it yet, the query waits for the worker to highlight that single line.
+class SyntaxHighlighter : public QObject
 {
     Q_OBJECT
 public:
-    SyntaxHighlighter(QTextDocument *doc);
+    explicit SyntaxHighlighter(QTextDocument *doc);
     ~SyntaxHighlighter() override;
 
-    void highlightBlock(const QString &text) override;
+    void setDocument(QTextDocument *doc, bool wipe = false);
+    QTextDocument *document() const;
+    void pause();
+    void resume();
+    int maxLines() const;
+    bool setMaxLines(int newMaxLines);
     bool reloadColors();
 
+    /// The number of lines known to the highlighter (equals the block count of the document)
+    int lineCount() const { return int(mLines.size()); }
+    /// The syntax of the line as last reported by the syntax thread, nullptr if it is pending
+    LineSyntaxPtr lineSyntax(int line) const;
+    /// The syntax of the line. If it is pending, this waits until the syntax thread processed the line
+    LineSyntaxPtr currentLineSyntax(int line);
+    /// True if the syntax thread processed all changes
+    bool isIdle() const { return mIdle; }
+
+signals:
+    void needUnfold(QTextBlock block);
+    void completed();       ///> emitted once, when the first highlighting after rehighlight() is completed
+    void idle();            ///> emitted each time the syntax thread processed all changes
+
 public slots:
+    void rehighlight();
+    void rehighlightBlock(const QTextBlock &block);
     void syntaxKind(int position, int &intKind, int &flavor);
     void scanSyntax(const QTextBlock &block, QMap<int, QPair<int,int>> &blockSyntax, int pos = -1);
     void syntaxDocAt(const QTextBlock &block, int pos, QStringList &syntaxDoc);
     void syntaxFlagData(const QTextBlock &block, gams::studio::syntax::SyntaxFlag flag, QString &value);
 
-private:
-    void scanParentheses(const QString &text, SyntaxBlock block, SyntaxKind preKind, NestingData &nestingData);
+private slots:
+    void contentsChange(int from, int charsRemoved, int charsAdded);
+    void linesHighlighted(int revision, int fromLine, const QList<gams::studio::syntax::LineSyntaxPtr> &lines);
+    void workerIdle(int revision);
 
 private:
-    struct CodeRelation {
-        CodeRelation(BlockCode code, const SyntaxFlags &sFlags, CodeRelationIndex prevCri)
-            : blockCode(code), syntaxFlags(sFlags), prevCodeRelIndex(prevCri) {}
-        bool operator ==(const CodeRelation &other) const {
-            return blockCode == other.blockCode && prevCodeRelIndex == other.prevCodeRelIndex
-                    && (syntaxFlags == other.syntaxFlags || equalFlags(other.syntaxFlags)); }
-        bool equalFlags(const SyntaxFlags &other) const {
-            if (syntaxFlags.isNull() || other.isNull() || syntaxFlags->size() != other->size()) return false;
-            SyntaxFlagData::const_iterator iter;
-            for (iter = syntaxFlags->constBegin(); iter != syntaxFlags->constEnd() ; ++iter) {
-                if (!other->contains(iter.key()) || iter.value() != other->value(iter.key()))
-                    return false;
-            }
-            return true;
-        }
-        BlockCode blockCode;
-        SyntaxFlags syntaxFlags;
-        CodeRelationIndex prevCodeRelIndex;
+    struct LineEdit {
+        int revision;
+        int fromLine;
+        int removed;
+        int added;
     };
-//    typedef QPair<KindIndex, CodeIndex> KindCodeX;
-    typedef QHash<SyntaxKind, SyntaxAbstract*> Kinds;
-    typedef QList<CodeRelation> CodeRelations;
 
-    void initKind(int debug, SyntaxAbstract* syntax, Theme::ColorSlot slot = Theme::Syntax_neutral);
-    void initKind(SyntaxAbstract* syntax, Theme::ColorSlot slot = Theme::Syntax_neutral);
-
-    int addCode(BlockCode code, const SyntaxFlags &synFlags, CodeRelationIndex parentIndex);
-    CodeRelationIndex getCode(CodeRelationIndex cri, SyntaxShift shift, const SyntaxBlock &block, const SyntaxFlags &synFlags, int nest = 0);
-    int purgeCode(CodeRelationIndex cri);
-    QString codeDeb(CodeRelationIndex cri);
-    void syntaxDebug(const SyntaxBlock &syntaxBlock, const QString &syntaxName, int prevFlavor);
-    void syntaxDebug(const QString &text);
+    void connectDocument(bool connect);
+    void resync();
+    int mapLine(int line, int revision) const;
+    void pruneEditLog(int revision);
+    void applySyntax(const QTextBlock &block, const LineSyntax &syntax);
+    void initFormats();
+    template<typename Func> void toWorker(Func &&func);
 
 private:
-    int mScanBlockNr = -1;
-    int mScanPosInBlock = -1;
-    QMap<int, QPair<int, int> > mScannedBlockSyntax;
-    QStringList mScannedPosDoc;
-    int mPositionForSyntaxKind = -1;
-    int mLastSyntaxKind = 0;
-    int mLastFlavor = 0;
-    QList<SyntaxKind> mSingleLineKinds;
-    QList<SyntaxKind> mPostKindBlocker;
-    QList<SyntaxAbstract*> mPostSyntax;
-    Kinds mKinds;
-    CodeRelations mCodes;
+    QTextDocument *mDoc = nullptr;
+    SyntaxWorker *mWorker = nullptr;
+    QList<LineSyntaxPtr> mLines;            // the syntax of each line, nullptr if pending
+    QList<LineEdit> mEditLog;               // edits that the worker might not have processed yet
+    QHash<SyntaxKind, QTextCharFormat> mFormats;
+    QTextCharFormat mErrorFormat;
+    int mRevision = 0;
+    int mMaxLines = -1;
+    int mMaxLineLength = -1;
+    bool mPaused = false;
+    bool mIdle = false;
+    bool mApplying = false;
+    bool mCompletePending = false;
+    bool mCompleted = false;
 
-    static const QList<SyntaxKind> cInvalidParenthesesSyntax;
+    static const QHash<SyntaxKind, Theme::ColorSlot> cKindColor;
     static const QMap<Theme::ColorSlot, Theme::ColorSlot> cForeToBackground;
-    static const QString cValidParentheses;
-    static const QString cSpecialBlocks;
 };
 
 } // namespace syntax

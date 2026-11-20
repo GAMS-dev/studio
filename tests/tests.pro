@@ -22,6 +22,7 @@ SUBDIRS +=                              \
            testoptionfile               \
            testsearchcommon \
            testsettings                 \
+           testsyntax                   \
            testcompleter                \
            testconnect                  \
            testfilemapper               \
