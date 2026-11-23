@@ -217,7 +217,7 @@ void TestSyntax::testEngine_noSemicolon_data()
             << QStringList {"Set j [i] / a /;"} << 0 << 7 << SyntaxKind::IdentifierDim;
 }
 
-void TestSyntax::testEngine_noSemicolon()
+static void verifyKindAt()
 {
     QFETCH(QStringList, lines);
     QFETCH(int, line);
@@ -233,6 +233,46 @@ void TestSyntax::testEngine_noSemicolon()
         }
     }
     QCOMPARE(syntaxKindName(found), syntaxKindName(kind));
+}
+
+void TestSyntax::testEngine_noSemicolon()
+{
+    verifyKindAt();
+}
+
+void TestSyntax::testEngine_placeholder_data()
+{
+    QTest::addColumn<QStringList>("lines");
+    QTest::addColumn<int>("line");
+    QTest::addColumn<int>("pos");
+    QTest::addColumn<SyntaxKind>("kind");
+
+    // unnamed parameters: all digits belong to it, there is no closing '%'
+    QTest::newRow("unnamed parameter")
+            << QStringList {"Set i / %1 /;"} << 0 << 9 << SyntaxKind::UserCompileAttrib;
+    QTest::newRow("unnamed parameter with two digits")
+            << QStringList {"Set i / %12 /;"} << 0 << 10 << SyntaxKind::UserCompileAttrib;
+    QTest::newRow("unnamed parameter followed by percent")
+            << QStringList {"Set i / %1% /;"} << 0 << 10 << SyntaxKind::AssignmentLabel;
+
+    // named parameters
+    QTest::newRow("named parameter")
+            << QStringList {"Set i / %first% /;"} << 0 << 14 << SyntaxKind::UserCompileAttrib;
+    QTest::newRow("named parameter in formula")
+            << QStringList {"x(%idx%) = 1;"} << 0 << 3 << SyntaxKind::UserCompileAttrib;
+    QTest::newRow("named parameter in string")
+            << QStringList {"display '%my_par1%';"} << 0 << 17 << SyntaxKind::UserCompileAttrib;
+    QTest::newRow("named parameter in dco")
+            << QStringList {"$set name %other%"} << 0 << 10 << SyntaxKind::UserCompileAttrib;
+    QTest::newRow("named parameter without closing percent")
+            << QStringList {"Set i / %first /;"} << 0 << 9 << SyntaxKind::AssignmentLabel;
+    QTest::newRow("no named parameter in comment")
+            << QStringList {"* %first%"} << 0 << 4 << SyntaxKind::CommentLine;
+}
+
+void TestSyntax::testEngine_placeholder()
+{
+    verifyKindAt();
 }
 
 // ----------------------------------------------------------------------------------------------------------

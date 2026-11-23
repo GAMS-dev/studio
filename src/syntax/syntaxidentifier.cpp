@@ -470,6 +470,12 @@ SyntaxBlock SyntaxSimpleWord::find(const SyntaxKind entryKind, SyntaxState state
     if (line.length() <= index+1 || line.at(index) != '%')
         return SyntaxBlock();
     int end = index+1;
+    if (line.at(end) >= '0' && line.at(end) <= '9') {
+        // unnamed (positional) parameter like %1 or %12: GAMS takes all digits, there is no closing '%'
+        while (end < line.length() && line.at(end) >= '0' && line.at(end) <= '9')
+            ++end;
+        return SyntaxBlock(this, state, index, end, SyntaxShift::shift);
+    }
     if ((line.at(end) < 'A' || line.at(end) > 'Z') && (line.at(end) < 'a' || line.at(end) > 'z'))
         return SyntaxBlock();
     ++end;
