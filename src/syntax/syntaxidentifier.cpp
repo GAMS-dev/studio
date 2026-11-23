@@ -166,7 +166,8 @@ SyntaxBlock SyntaxIdentDescript::find(const SyntaxKind entryKind, SyntaxState st
     if (entryKind != SyntaxKind::Identifier
             && entryKind != SyntaxKind::IdentifierDimEnd)
         return SyntaxBlock(this);
-    const QString invalidFirstChar("/([;");
+    // directly after the identifier '(' and '[' open the domain, after the domain they may start the description
+    const QString invalidFirstChar(entryKind == SyntaxKind::Identifier ? "/([;" : "/;");
 
     int start = index;
     while (isWhitechar(line, start))

@@ -202,6 +202,19 @@ void TestSyntax::testEngine_noSemicolon_data()
             << QStringList {"Set k / set1, display2 /;"} << 0 << 15 << SyntaxKind::AssignmentLabel;
     QTest::newRow("identifier continued in next line")
             << QStringList {"Set i / a /", "    j / b /;"} << 1 << 4 << SyntaxKind::Identifier;
+
+    // after the domain an unquoted description may start with '(' or '['
+    QTest::newRow("description starts with parenthesis")
+            << QStringList {"Parameter p(i) (cost in $) / a 1 /;"} << 0 << 16 << SyntaxKind::IdentifierDescription;
+    QTest::newRow("assignment after description with parenthesis")
+            << QStringList {"Parameter p(i) (cost in $) / a 1 /;"} << 0 << 29 << SyntaxKind::AssignmentLabel;
+    QTest::newRow("description starts with bracket")
+            << QStringList {"Equation e(i)  [balance];"} << 0 << 17 << SyntaxKind::IdentifierDescription;
+    QTest::newRow("statement after description with parenthesis")
+            << QStringList {"Variable v(i) (price)", "Scalar s;"} << 1 << 0 << SyntaxKind::Declaration;
+    // directly after the identifier '(' and '[' still open the domain
+    QTest::newRow("domain in brackets")
+            << QStringList {"Set j [i] / a /;"} << 0 << 7 << SyntaxKind::IdentifierDim;
 }
 
 void TestSyntax::testEngine_noSemicolon()
