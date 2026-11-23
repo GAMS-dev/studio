@@ -20,6 +20,7 @@
 #include "syntaxengine.h"
 #include "syntaxdeclaration.h"
 #include "syntaxidentifier.h"
+#include "syntaxdata.h"
 #include "logger.h"
 #include "exception.h"
 
@@ -159,6 +160,58 @@ SyntaxEngine::SyntaxEngine()
     if (!d->isValid()) {
         EXCEPT() << "ERROR: Incomplete SharedSyntaxData";
     }
+    initStatementKeywords();
+}
+
+void SyntaxEngine::initStatementKeywords()
+{
+    // Kinds for keywords that implicitly end the previous statement if they are the first word of a line
+    mImplicitEndKinds << SyntaxKind::Identifier << SyntaxKind::IdentifierDimEnd << SyntaxKind::IdentifierDescription
+                      << SyntaxKind::IdentifierAssignmentEnd << SyntaxKind::IdentifierTableAssignmentColHead
+                      << SyntaxKind::IdentifierTableAssignmentRowHead << SyntaxKind::IdentifierTableAssignmentRow;
+
+    const QList<QList<QPair<QString, QString>>> lists {
+        SyntaxData::declaration(), SyntaxData::declaration4Set(), SyntaxData::declaration4Var(),
+        SyntaxData::keySolve(), SyntaxData::keyOption(), SyntaxData::keyExecute(), SyntaxData::keyPut(),
+        SyntaxData::embedded()
+    };
+    for (const QList<QPair<QString, QString>> &list : lists)
+        for (const QPair<QString, QString> &entry : list)
+            mStatementKeywords << entry.first.toLower();
+    // the reserved words that start a statement (the others are part of expressions)
+    static const QStringList cStatementReserved {
+        "abort", "break", "continue", "display", "executeTool", "execute_load", "execute_loaddc",
+        "execute_loadhandle", "execute_loadpoint", "execute_unload", "execute_unloaddi", "execute_unloadidx",
+        "for", "if", "loop", "repeat", "while"
+    };
+    for (const QString &word : cStatementReserved)
+        mStatementKeywords << word.toLower();
+}
+
+/// \brief Checks if the statement of the given kind is implicitly ended by a statement keyword at the next word.
+/// \return the start of the keyword or -1.
+int SyntaxEngine::startOfNextStatement(SyntaxKind kind, const QString &text, int index) const
+{
+    if (!mImplicitEndKinds.contains(kind)) return -1;
+    int start = index;
+    while (start < text.length() && (text.at(start) == ' ' || text.at(start) == '\t'))
+        ++start;
+    // - A keyword only counts as first word of the next line
+    // - Inside of a table only the first word of a line is checked to keep the row data untouched.
+    if (index > 0 && (kind == SyntaxKind::Identifier || kind == SyntaxKind::IdentifierDimEnd
+                      || kind == SyntaxKind::IdentifierTableAssignmentColHead
+                      || kind == SyntaxKind::IdentifierTableAssignmentRowHead
+                      || kind == SyntaxKind::IdentifierTableAssignmentRow)) {
+        for (int i = 0; i < index; ++i)
+            if (text.at(i) != ' ' && text.at(i) != '\t') return -1;
+    }
+    auto isWordChar = [](QChar c) { return c.isLetterOrNumber() || c == '_'; };
+    if (start >= text.length() || !text.at(start).isLetter()) return -1;
+    if (start > 0 && (isWordChar(text.at(start-1)) || text.at(start-1) == '.')) return -1;
+    int end = start;
+    while (end < text.length() && isWordChar(text.at(end)))
+        ++end;
+    return mStatementKeywords.contains(text.mid(start, end - start).toLower()) ? start : -1;
 }
 
 SyntaxEngine::~SyntaxEngine()
@@ -253,6 +306,13 @@ CodeRelationIndex SyntaxEngine::highlightLine(const QString &text, CodeRelationI
     NestingData nestingData;
     while (index < text.length()) {
         CodeRelation codeRel = mCodes.at(cri);
+        int nextStatement = startOfNextStatement(codeRel.blockCode.kind(), text, index);
+        if (nextStatement >= 0) {
+            // statement without semicolon followed by a new statement: proceed like after a semicolon
+            cri = getCode(cri, SyntaxShift::reset, SyntaxBlock(), SyntaxFlags());
+            index = nextStatement;
+            continue;
+        }
         SyntaxAbstract* syntax = mKinds.value(codeRel.blockCode.kind());
         if (!syntax) {
             DEB() << "no Syntax for " << syntaxKindName(codeRel.blockCode.kind());

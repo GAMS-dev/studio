@@ -162,6 +162,66 @@ void TestSyntax::testEngine_kindAt()
     QCOMPARE(doc.first().toLower(), QString("$ontext"));
 }
 
+void TestSyntax::testEngine_noSemicolon_data()
+{
+    QTest::addColumn<QStringList>("lines");
+    QTest::addColumn<int>("line");
+    QTest::addColumn<int>("pos");
+    QTest::addColumn<SyntaxKind>("kind");
+
+    QTest::newRow("declaration after assignment")
+            << QStringList {"Set i / a, b /", "Parameter p(i);"} << 1 << 0 << SyntaxKind::Declaration;
+    QTest::newRow("declaration in same line")
+            << QStringList {"Set j / a / Parameter q;"} << 0 << 12 << SyntaxKind::Declaration;
+    QTest::newRow("declaration after identifier")
+            << QStringList {"Parameter q", "Variable z;"} << 1 << 0 << SyntaxKind::Declaration;
+    QTest::newRow("declaration after description")
+            << QStringList {"Scalar s 'text'", "Variable z;"} << 1 << 0 << SyntaxKind::Declaration;
+    QTest::newRow("variable type after dimension")
+            << QStringList {"Parameter p(i)", "Positive Variable x;"} << 1 << 0 << SyntaxKind::DeclarationVariableType;
+    QTest::newRow("solve after model")
+            << QStringList {"Model m / all /", "solve m using lp min x;"} << 1 << 0 << SyntaxKind::Solve;
+    QTest::newRow("reserved after declaration")
+            << QStringList {"Variable x", "display x.l;"} << 1 << 0 << SyntaxKind::Reserved;
+    QTest::newRow("option after declaration")
+            << QStringList {"Scalar s / 1 /", "option limrow = 0;"} << 1 << 0 << SyntaxKind::Option;
+    QTest::newRow("statement after table")
+            << QStringList {"Table t(i,j)", "     a  b", "a    1  2", "Parameter r;"} << 3 << 0
+            << SyntaxKind::Declaration;
+    QTest::newRow("comment between")
+            << QStringList {"Set i / a /", "* comment", "Parameter p;"} << 2 << 0 << SyntaxKind::Declaration;
+
+    // keywords that don't start a statement
+    QTest::newRow("keyword in unquoted description")
+            << QStringList {"Set i  cities to display in the model / a /;"} << 0 << 17 << SyntaxKind::IdentifierDescription;
+    QTest::newRow("keyword starts unquoted description")
+            << QStringList {"Variable x  Variable for the price;"} << 0 << 12 << SyntaxKind::IdentifierDescription;
+    QTest::newRow("keyword in quoted description")
+            << QStringList {"Set i  'set of solve options';"} << 0 << 15 << SyntaxKind::IdentifierDescription;
+    QTest::newRow("keyword as part of a label")
+            << QStringList {"Set k / set1, display2 /;"} << 0 << 15 << SyntaxKind::AssignmentLabel;
+    QTest::newRow("identifier continued in next line")
+            << QStringList {"Set i / a /", "    j / b /;"} << 1 << 4 << SyntaxKind::Identifier;
+}
+
+void TestSyntax::testEngine_noSemicolon()
+{
+    QFETCH(QStringList, lines);
+    QFETCH(int, line);
+    QFETCH(int, pos);
+    QFETCH(SyntaxKind, kind);
+
+    const QList<LineSyntax> syntax = referenceSyntax(lines);
+    SyntaxKind found = SyntaxKind::Standard;
+    for (const SyntaxRange &range : syntax.at(line).ranges) {
+        if (range.start <= pos && range.start + range.length > pos) {
+            QVERIFY2(!range.error, "unexpected error mark");
+            found = range.kind;
+        }
+    }
+    QCOMPARE(syntaxKindName(found), syntaxKindName(kind));
+}
+
 // ----------------------------------------------------------------------------------------------------------
 // SyntaxWorker
 // ----------------------------------------------------------------------------------------------------------

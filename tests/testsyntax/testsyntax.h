@@ -32,6 +32,8 @@ private slots:
     void testEngine_commentBlockState();
     void testEngine_maxLineLength();
     void testEngine_kindAt();
+    void testEngine_noSemicolon_data();
+    void testEngine_noSemicolon();
 
     // SyntaxWorker: called directly, without a thread
     void testWorker_setText();

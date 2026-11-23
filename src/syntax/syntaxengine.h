@@ -24,6 +24,7 @@
 #include "blockcode.h"
 #include "blockdata.h"
 #include <QSharedPointer>
+#include <QSet>
 
 namespace gams {
 namespace studio {
@@ -145,9 +146,13 @@ private:
     void scanParentheses(const QString &text, SyntaxBlock block, SyntaxKind preKind, NestingData &nestingData);
     QString codeDeb(CodeRelationIndex cri);
     void syntaxDebug(const QString &text);
+    void initStatementKeywords();
+    int startOfNextStatement(SyntaxKind kind, const QString &text, int index) const;
 
 private:
     QList<SyntaxKind> mSingleLineKinds;
+    QSet<SyntaxKind> mImplicitEndKinds;     ///> kinds whose statement ends implicitly when a statement keyword follows
+    QSet<QString> mStatementKeywords;       ///> lowercase keywords that start a statement
     QList<SyntaxKind> mPostKindBlocker;
     QList<SyntaxAbstract*> mPostSyntax;
     Kinds mKinds;
