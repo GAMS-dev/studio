@@ -59,16 +59,14 @@ void GdxDiffProcess::stop(int waitMSec)
         mProcess.waitForFinished(waitMSec);
 }
 
-QStringList GdxDiffProcess::differencesNotInDiffFile() const
+QStringList GdxDiffProcess::symbolsExceedingMaxDim() const
 {
     QStringList res;
     const QString summary = mOutput.section("Summary of differences:", 1).section("Output:", 0, 0);
     for (const QString &line : summary.split('\n')) {
         const QString l = line.trimmed();
-        const qsizetype i = l.indexOf(' ');
-        const QString reason = l.mid(i).trimmed();
-        if (i > 0 && reason != "Data are different" && reason != "Keys are different")
-            res << l.left(i) + ": " + reason;
+        if (l.endsWith("Dim >= maxdim & different"))
+            res << l.section(' ', 0, 0);
     }
     return res;
 }

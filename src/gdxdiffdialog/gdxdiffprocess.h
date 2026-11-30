@@ -39,7 +39,7 @@ public:
     QString diffFile() const;
     void stop(int waitMSec=0);
 
-    QStringList differencesNotInDiffFile() const;
+    QStringList symbolsExceedingMaxDim() const;
 
 private slots:
     void appendSystemLog(const QString &text);

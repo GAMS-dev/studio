@@ -292,9 +292,12 @@ void GdxDiffDialog::diffDone()
             msgBox.setStandardButtons(QMessageBox::Ok);
             msgBox.setIcon(QMessageBox::Critical);
             msgBox.exec();
-        } else if (const QStringList diffs = mProc->differencesNotInDiffFile(); !diffs.isEmpty()) {
-            QMessageBox::warning(this, "GDX Diff", "These differences are not contained in the diff file "
-                                 "(see the system output for details):\n\n" + diffs.join('\n'));
+        } else if (const QStringList symbols = mProc->symbolsExceedingMaxDim(); !symbols.isEmpty()) {
+            QString list = symbols.mid(0, 3).join(", ");
+            if (symbols.size() > 3)
+                list += QString(" and %1 additional symbol%2").arg(symbols.size() - 3).arg(symbols.size() > 4 ? "s" : "");
+            QMessageBox::warning(this, "GDX Diff", "Differences in " + list + " are not contained in the diff file, "
+                                 "because they would exceed the maximum dimension.");
         }
         accept();
     }
