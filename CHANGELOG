@@ -10,6 +10,7 @@ Version 1.26.1  *
   - Selecting text with the mouse now scrolls horizontally when dragging beyond the left or right border.
   - Fixed the cursor position in the status bar not being updated when changing it with the mouse.
   - Improved scrolling behavior on macOS.
+- GDX Diff now warns if differences of symbols with 20 dimensions are missing in the diff file.
 
 Version 1.26.0
 ==================
