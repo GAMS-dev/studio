@@ -301,14 +301,18 @@ bool ProjectTreeModel::appendChild(PExGroupNode* parent, PExAbstractNode* child)
         QModelIndex prevMi = asIndex(child);
         if (prevMi.isValid()) {
             beginRemoveRows(prevMi.parent(), prevMi.row(), prevMi.row());
+            mChangingRows = true;
             oldParent->removeChild(child);
             child->setParentNode(nullptr);
+            mChangingRows = false;
             endRemoveRows();
         }
     }
     QModelIndex parMi = asIndex(parent);
     beginInsertRows(parMi, parent->childCount(), parent->childCount());
+    mChangingRows = true;
     child->setParentNode(parent);
+    mChangingRows = false;
     endInsertRows();
     emit childrenChanged();
     emit parentAssigned(child);
@@ -327,7 +331,9 @@ bool ProjectTreeModel::removeChild(PExAbstractNode* child)
     PExGroupNode *parent = child->parentNode();
     QModelIndex parMi = asIndex(parent);
     beginRemoveRows(parMi, mi.row(), mi.row());
+    mChangingRows = true;
     child->setParentNode(nullptr);
+    mChangingRows = false;
     endRemoveRows();
     PExProjectNode *project = parent->toProject();
     if (parent == mRoot || (project && project->type() == PExProjectNode::tGams))

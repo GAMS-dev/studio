@@ -91,7 +91,12 @@ void ProjectRepo::init(ProjectTreeView *treeView, FileMetaRepo *fileRepo, TextMa
     mTreeView = treeView;
     mFileRepo = fileRepo;
     mTextMarkRepo = textMarkRepo;
-    connect(mTreeModel, &ProjectTreeModel::childrenChanged, this, &ProjectRepo::childrenChanged);
+    connect(mTreeModel, &ProjectTreeModel::childrenChanged, this, [this]() {
+        const QList<NodeId> pending = std::exchange(mPendingChangedNodes, {});
+        for (const NodeId &id : pending)
+            nodeChanged(id);
+        emit childrenChanged();
+    });
     connect(mTreeModel, &ProjectTreeModel::parentAssigned, this, &ProjectRepo::parentAssigned);
     connect(mTreeModel, &ProjectTreeModel::projectListChanged, this, &ProjectRepo::projectListChanged);
     connect(mTreeModel, &ProjectTreeModel::getConfigPaths, this, &ProjectRepo::getConfigPaths);
@@ -1306,6 +1311,11 @@ void ProjectRepo::editProjectName(PExProjectNode *project)
 
 void ProjectRepo::nodeChanged(const NodeId &nodeId)
 {
+    if (mTreeModel->isChangingRows()) {
+        if (!mPendingChangedNodes.contains(nodeId))
+            mPendingChangedNodes << nodeId;
+        return;
+    }
     PExAbstractNode* nd = node(nodeId);
     if (!nd) return;
     QModelIndex ndIndex = mProxyModel->asIndex(nd);

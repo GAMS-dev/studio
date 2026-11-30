@@ -94,6 +94,7 @@ protected:
     void deselectAll();
     void update(const QModelIndex& ind = QModelIndex());
     ProjectRepo* projectRepo() { return mProjectRepo; }
+    bool isChangingRows() const { return mChangingRows; }
 
 private:
     QList<QModelIndex> gatherChildren(QModelIndex index);
@@ -103,6 +104,7 @@ private:
     ProjectRepo *mProjectRepo;
     PExRootNode* mRoot = nullptr;
     bool mDebug = false;
+    bool mChangingRows = false;
     NodeId mCurrent;
     QList<NodeId> mSelected;
     QList<QModelIndex> mDeclined;

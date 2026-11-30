@@ -223,6 +223,7 @@ private:
     ProjectTreeModel* mTreeModel = nullptr;
     ProjectProxyModel* mProxyModel = nullptr;
     QHash<NodeId, PExAbstractNode*> mNodes;
+    QList<NodeId> mPendingChangedNodes;
     FileMetaRepo* mFileRepo = nullptr;
     TextMarkRepo* mTextMarkRepo = nullptr;
     QList<PExProjectNode*> mRunnigGroups;
