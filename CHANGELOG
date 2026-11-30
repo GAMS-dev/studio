@@ -11,6 +11,11 @@ Version 1.26.1  *
   - Fixed the cursor position in the status bar not being updated when changing it with the mouse.
   - Improved scrolling behavior on macOS.
 - GDX Diff now warns if differences of symbols with 20 dimensions are missing in the diff file.
+- Improved syntax highlighting:
+  - Syntax highlighting now runs in a background thread, so the code editor stays responsive while large files are highlighted.
+  - The semicolon(`;`) at the end of a statement is now optional where GAMS allows it.
+  - Fixed highlighting of unquoted descriptions that start with `(` or `[` after the domain of a symbol.
+  - Positional parameters like `%1` or `%12` (as used in `$batInclude` files) are now highlighted like named parameters.
 
 Version 1.26.0
 ==================
