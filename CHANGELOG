@@ -18,6 +18,7 @@ Version 1.26.1  *
   - Positional parameters like `%1` or `%12` (as used in `$batInclude` files) are now highlighted like named parameters.
 - Fixed a crash in the Project Explorer after closing several projects at once.
 - Opened projects are now shown expanded in the Project Explorer.
+- Improved communication stability with a GAMS Engine server.
 
 Version 1.26.0
 ==================
