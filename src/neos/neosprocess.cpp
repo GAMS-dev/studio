@@ -72,6 +72,7 @@ NeosProcess::~NeosProcess()
 void NeosProcess::execute()
 {
     mInLogClone = false;
+    mErrorExit = false;
     QStringList params = compileParameters();
     mProcess.setWorkingDirectory(workingDirectory());
     QString app = nativeAppPath();
@@ -431,10 +432,21 @@ void NeosProcess::reGetCompletionCode(const QString &code)
         }
         if (!hasPrevWork)
             emit newStdChannelData("    (you may try adding the parameter \"PreviousWork=1\")\n");
-        completed(-1);
-        setProcState(ProcIdle);
+        // the job output usually contains the reason for the failure, fetch it before finishing
+        mErrorExit = true;
+        mManager->getFinalResultsNonBlocking();
         break;
     }
+}
+
+void NeosProcess::finishErrorExit(const QByteArray &details)
+{
+    mErrorExit = false;
+    QByteArray text = details.trimmed();
+    if (!text.isEmpty())
+        emit newStdChannelData("  -> " + text + '\n');
+    completed(-1);
+    setProcState(ProcIdle);
 }
 
 void NeosProcess::reGetJobInfo(const QStringList &info)
@@ -456,6 +468,10 @@ void NeosProcess::reGetIntermediateResultsNonBlocking(const QByteArray &data)
 
 void NeosProcess::reGetFinalResultsNonBlocking(const QByteArray &data)
 {
+    if (mErrorExit) {
+        finishErrorExit(data);
+        return;
+    }
     QByteArray res = convertReferences(data);
     if (!res.isEmpty())
         emit newStdChannelData("[]"+res);
@@ -476,6 +492,10 @@ void NeosProcess::reGetOutputFile(const QByteArray &data)
 void NeosProcess::reError(const QString &errorText)
 {
     emit newStdChannelData("Network error: " + errorText.toUtf8() +'\n');
+    if (mErrorExit) {
+        finishErrorExit(QByteArray());
+        return;
+    }
     completed(-1);
 }
 
