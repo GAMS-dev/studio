@@ -158,10 +158,32 @@ private:
 
 public:
     static QString toRegularExpression(const QString &wildcard);
-
     static void includeFilters(const QStringList &wildcards, QList<QRegularExpression> &includeRegEx);
 
-    static void excludeFilters(const QStringList &wildcards, QList<QRegularExpression> &excludeRegEx);
+    ///
+    /// \brief Extensions named explicitly by include filters, e.g. "opt" for "*.opt" but nothing for "*.*" or "*.op?".
+    ///
+    static QStringList explicitExtensions(const QStringList &includeWildcards);
+
+    ///
+    /// \brief Creates the exclude filters including the default excludes. Text file types that are excluded
+    /// by default (see CExplicitExtensions) are kept if the include filter names their extension. GAMS generated
+    /// text files (see CExplicitGeneratedExtensions) are kept only if they are not ignored as read-only, i.e. for
+    /// search but not for replace.
+    ///
+    static void excludeFilters(const QStringList &wildcards, QList<QRegularExpression> &excludeRegEx,
+                               const QStringList &includeWildcards = QStringList(), bool ignoreReadOnly = false);
+
+    ///
+    /// \brief Extensions of text files that are excluded unless an include filter names them explicitly.
+    ///
+    static inline const QStringList CExplicitExtensions { "efi", "guc", "opt", "pf", "yaml", "yml" };
+
+    ///
+    /// \brief Extensions of GAMS generated text files that are excluded unless an include filter names them
+    /// explicitly. They can be searched but are never replaced.
+    ///
+    static inline const QStringList CExplicitGeneratedExtensions { "ref" };
 
     static QString fileName(const QString &path, QChar separator);
 };

@@ -187,12 +187,39 @@ void SearchCommon::includeFilters(const QStringList &wildcards,
     }
 }
 
-void SearchCommon::excludeFilters(const QStringList &wildcards,
-                                  QList<QRegularExpression> &excludeRegEx)
+QStringList SearchCommon::explicitExtensions(const QStringList &includeWildcards)
 {
-    QStringList finalWildcards;
-    QStringList additionalWildcards { "*.efi", "*.gdx", "*.guc", "*.opt", "*.pf", "*.ref", "*.yaml", "*.yml", "*.zip" };
-    finalWildcards << wildcards << additionalWildcards;
+    QStringList res;
+    for (const QString &wildcard : includeWildcards) {
+        const QString trimmed = wildcard.trimmed();
+        const int dot = trimmed.lastIndexOf('.');
+        if (dot < 0)
+            continue;
+        const QString ext = trimmed.mid(dot + 1).toLower();
+        if (!ext.isEmpty() && !ext.contains('*') && !ext.contains('?'))
+            res << ext;
+    }
+    return res;
+}
+
+void SearchCommon::excludeFilters(const QStringList &wildcards,
+                                  QList<QRegularExpression> &excludeRegEx,
+                                  const QStringList &includeWildcards, bool ignoreReadOnly)
+{
+    // binary files are never searched
+    QStringList finalWildcards { "*.gdx", "*.zip" };
+    // text files that are only searched if an include filter names their extension, e.g. "*.opt"
+    const QStringList included = explicitExtensions(includeWildcards);
+    for (const QString &ext : CExplicitExtensions) {
+        if (!included.contains(ext))
+            finalWildcards << "*." + ext;
+    }
+    // GAMS generated text files, same as above but never replaced
+    for (const QString &ext : CExplicitGeneratedExtensions) {
+        if (ignoreReadOnly || !included.contains(ext))
+            finalWildcards << "*." + ext;
+    }
+    finalWildcards << wildcards;
     for (const QString &wildcard : std::as_const(finalWildcards)) {
         auto pattern = toRegularExpression(wildcard);
         auto regex = QRegularExpression(pattern, QRegularExpression::CaseInsensitiveOption);

@@ -346,7 +346,8 @@ QString FileMeta::name(NameModifier mod)
 FontGroup FileMeta::fontGroup(bool forcedAsTextEdit)
 {
     const QSet<FileKind> editKind {FileKind::Gms, FileKind::Lst, FileKind::Lxi, FileKind::None, FileKind::Txt, FileKind::TxtRO};
-    const QSet<FileKind> forcedTextEditKind {FileKind::Opt, FileKind::GCon};
+    const QSet<FileKind> forcedTextEditKind {FileKind::Opt, FileKind::Pf, FileKind::Guc, FileKind::Efi,
+                                             FileKind::GCon, FileKind::Ref};
     if (kind() == FileKind::Log) return FontGroup::fgLog;
     if (forcedAsTextEdit && forcedTextEditKind.contains(kind())) return FontGroup::fgText;
     if (editKind.contains(kind())) return FontGroup::fgText;
@@ -860,11 +861,14 @@ void FileMeta::load(QString encoding, bool init)
         return;
     }
     if (kind() == FileKind::Ref) {
+        bool done = false;
         for (QWidget *wid: std::as_const(mEditors)) {
-            reference::ReferenceViewer *refViewer = ViewHelper::toReferenceViewer(wid);
-            if (refViewer) refViewer->reloadFile(encoding);
+            if (reference::ReferenceViewer *refViewer = ViewHelper::toReferenceViewer(wid)) {
+                done = true;
+                refViewer->reloadFile(encoding);
+            }
         }
-        return;
+        if (done) return;
     }
     if (kind() == FileKind::Opt || kind() == FileKind::Pf) {
         bool done = false;
@@ -1101,9 +1105,9 @@ bool FileMeta::refreshMetaData()
     return res;
 }
 
-void FileMeta::jumpTo(const NodeId &groupId, bool focus, int line, int column, int length)
+void FileMeta::jumpTo(const NodeId &groupId, bool focus, int line, int column, int length, bool forcedAsTextEditor)
 {
-    mFileRepo->openFile(this, groupId, focus, encoding());
+    mFileRepo->openFile(this, groupId, focus, encoding(), forcedAsTextEditor);
     if (mEditors.isEmpty()) return;
 
     AbstractEdit* edit = ViewHelper::toAbstractEdit(mEditors.first());

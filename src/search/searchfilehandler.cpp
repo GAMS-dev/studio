@@ -18,6 +18,8 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 #include "searchfilehandler.h"
+#include "file/filemeta.h"
+#include "viewhelper.h"
 
 namespace gams {
 namespace studio {
@@ -80,7 +82,19 @@ FileMeta* SearchFileHandler::findFile(QString filepath)
 }
 
 PExFileNode* SearchFileHandler::openFile(QString fileName,  PExProjectNode* knownProject) {
-    return mMain->openFilePath(fileName, knownProject);
+    // files with a special editor (e.g. ref, opt) are opened as text to show the match
+    return mMain->openFilePath(fileName, knownProject, ogNone, false, true);
+}
+
+void SearchFileHandler::closeNonTextEditors(FileMeta *fileMeta)
+{
+    // an unmodified file in a special editor (e.g. ref, opt) is closed to be reopened as text
+    if (!fileMeta || fileMeta->editors().isEmpty() || fileMeta->isModified())
+        return;
+    QWidget *edit = fileMeta->editors().constFirst();
+    if (ViewHelper::toAbstractEdit(edit) || ViewHelper::toTextView(edit))
+        return;
+    mMain->closeFileEditors(fileMeta->id(), true);
 }
 
 QList<PExProjectNode *> SearchFileHandler::projects()

@@ -44,6 +44,7 @@ public:
 
     FileMeta* findFile(QString filepath) override;
     PExFileNode *openFile(QString fileName, PExProjectNode *knownProject) override;
+    void closeNonTextEditors(FileMeta *fileMeta) override;
     QList<PExProjectNode*> projects() override;
 
 private:

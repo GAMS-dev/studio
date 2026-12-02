@@ -306,11 +306,12 @@ void FileMetaRepo::setUserGamsTypes(const QStringList &suffix)
     }
 }
 
-void FileMetaRepo::openFile(FileMeta *fm, const NodeId &groupId, bool focus, const QString &encoding)
+void FileMetaRepo::openFile(FileMeta *fm, const NodeId &groupId, bool focus, const QString &encoding,
+                            bool forcedAsTextEditor)
 {
     if (!mProjectRepo) EXCEPT() << "Missing initialization. Method init() need to be called.";
     PExProjectNode* project = mProjectRepo->findProject(groupId);
-    emit mProjectRepo->openFile(fm, focus, project, encoding);
+    emit mProjectRepo->openFile(fm, focus, project, encoding, forcedAsTextEditor);
 }
 
 void FileMetaRepo::fileChanged(const QString &path)

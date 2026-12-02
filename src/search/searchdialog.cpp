@@ -844,7 +844,9 @@ void SearchDialog::jumpToResult(Result r)
     }
 
     NodeId nodeId = (r.parentGroup().isValid()) ? r.parentGroup() : fn->assignedProject()->id();
-    fn->file()->jumpTo(nodeId, true, r.lineNr()-1, qMax(r.colNr(), 0), r.length());
+    // files with a special editor (e.g. ref, opt) are opened as text to show the match
+    mFileHandler->closeNonTextEditors(fn->file());
+    fn->file()->jumpTo(nodeId, true, r.lineNr()-1, qMax(r.colNr(), 0), r.length(), true);
 }
 
 void SearchDialog::show(const QPoint &pos)

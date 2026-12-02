@@ -392,10 +392,8 @@ QFlags<QTextDocument::FindFlag> Search::createFindFlags(const Parameters &parame
 
 bool Search::skipFileType(FileKind type)
 {
-    return type == FileKind::Gdx || type == FileKind::Ref ||
-           type == FileKind::Opt || type == FileKind::Pf  ||
-           type == FileKind::Guc || type == FileKind::Efi ||
-           type == FileKind::GCon;
+    // binary files, other types are handled by the file filters
+    return type == FileKind::Gdx || type == FileKind::Lxi;
 }
 
 int Search::NavigateOutsideCache(Direction direction, bool firstLevel)

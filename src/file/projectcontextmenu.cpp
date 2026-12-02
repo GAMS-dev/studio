@@ -227,14 +227,18 @@ void ProjectContextMenu::initialize(const QList<PExAbstractNode *> &selected, PE
     bool isGucFile = fileNode && fileNode->file()->kind() == FileKind::Guc;
     bool isEfiFile = fileNode && fileNode->file()->kind() == FileKind::Efi;
     bool isGConnectFile = fileNode && fileNode->file()->kind() == FileKind::GCon;
-    bool isOpenableAsText = isOpenable && (isOptFile || isPfFile || isGucFile || isGConnectFile);
+    bool isRefFile = fileNode && fileNode->file()->kind() == FileKind::Ref;
+    bool isOpenableAsText = isOpenable && (isOptFile || isPfFile || isGucFile || isEfiFile || isGConnectFile || isRefFile);
     bool isOpenWithSolverOptionEditor = false;
     bool isOpenWithGamsUserConfigEditor = false;
     bool isOpenWithEfiEditor = false;
     bool isOpenWithGamsConnectEditor = false;
+    bool isOpenWithReferenceViewer = false;
     if (fileNode) {
         for (QWidget *e : fileNode->file()->editors()) {
-            if (ViewHelper::toSolverOptionEdit(e))
+            if (ViewHelper::toReferenceViewer(e))
+                isOpenWithReferenceViewer = true;
+            else if (ViewHelper::toSolverOptionEdit(e))
                 isOpenWithSolverOptionEditor = true;
             else if (ViewHelper::toGamsConfigEditor(e))
                 isOpenWithGamsUserConfigEditor = true;
@@ -244,13 +248,16 @@ void ProjectContextMenu::initialize(const QList<PExAbstractNode *> &selected, PE
                 isOpenWithGamsConnectEditor= true;
         }
     }
-    bool isReOpenableAsText = isOpen && (isOpenWithSolverOptionEditor || isOpenWithGamsUserConfigEditor || isOpenWithEfiEditor || isOpenWithGamsConnectEditor);
+    bool isReOpenableAsText = isOpen && (isOpenWithSolverOptionEditor || isOpenWithGamsUserConfigEditor || isOpenWithEfiEditor
+                                         || isOpenWithGamsConnectEditor || isOpenWithReferenceViewer);
 
     bool isReOpenableWithSolverOptionEditor = isOpen && (isOptFile || isPfFile) && !isOpenWithSolverOptionEditor;
     bool isReOpenableWithGamsUserConfigEditor = isOpen && isGucFile && !isOpenWithGamsUserConfigEditor;
     bool isReOpenableWithEfiEditor = isOpen && isEfiFile && !isOpenWithEfiEditor;
     bool isReopenableWithGamsConnectEditor = isOpen && isGConnectFile && !isOpenWithGamsConnectEditor;
-    bool isReOpenable = isReOpenableWithSolverOptionEditor || isReOpenableWithGamsUserConfigEditor || isReOpenableWithEfiEditor || isReopenableWithGamsConnectEditor;
+    bool isReOpenableWithReferenceViewer = isOpen && isRefFile && !isOpenWithReferenceViewer;
+    bool isReOpenable = isReOpenableWithSolverOptionEditor || isReOpenableWithGamsUserConfigEditor || isReOpenableWithEfiEditor
+                        || isReopenableWithGamsConnectEditor || isReOpenableWithReferenceViewer;
 
     // opening GDX diff is only possible for one or two selected GDX files
     bool isOpenableWithGdxDiff = false;
@@ -303,6 +310,8 @@ void ProjectContextMenu::initialize(const QList<PExAbstractNode *> &selected, PE
         mActions[actReOpen]->setText( "&Reopen File using GAMS Parameter Editor" );
     else if (isReopenableWithGamsConnectEditor)
         mActions[actReOpen]->setText( "&Reopen File using GAMS Connect Editor" );
+    else if (isReOpenableWithReferenceViewer)
+        mActions[actReOpen]->setText( "&Reopen File using Reference Viewer" );
     else
         mActions[actReOpen]->setText( "&Reopen File using EFI Editor" );
     mActions[actReOpen]->setEnabled(isReOpenable);
