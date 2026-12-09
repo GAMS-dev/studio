@@ -73,7 +73,10 @@ test-leg:
       cd tests/bin
       for f in *
       do
-        xvfb-run -e /dev/stdout --auto-servernum --server-num=1 ./$f -junitxml -o $REPORTS_DIR/$f.xml
+        # Load GAMS's bundled libstdc++ before the system one: GAMS libs may need a
+        # newer CXXABI than the image's libstdc++ provides, and the first one loaded wins.
+        xvfb-run -e /dev/stdout --auto-servernum --server-num=1 \
+          env LD_PRELOAD="${GAMS_PATH}/libstdc++.so.6" ./$f -junitxml -o $REPORTS_DIR/$f.xml
       done
   artifacts:
     name: unittest-results-leg
