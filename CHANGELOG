@@ -1,3 +1,7 @@
+Version 1.26.2  *
+==================
+- Upgrade to Qt 6.12.1
+
 Version 1.26.1
 ==================
 - Fixed GAMS hanging or exiting unexpectedly when debugging with many breakpoints.
