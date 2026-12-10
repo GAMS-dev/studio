@@ -42,7 +42,7 @@ const double DefaultPitch = 25.0;
 const int Margin = 8;
 const int HitRadius = 6;
 const int MaxPies = 12;
-const qreal NetFillAlpha = 0.2;     // 80% transparent
+const float NetFillAlpha = 0.2f;    // 80% transparent
 const QColor DefaultLowColor = QColor::fromHsvF(0.66f, 0.75f, 0.9f);
 const QColor DefaultHighColor = QColor::fromHsvF(0.0f, 0.75f, 0.9f);
 
@@ -350,7 +350,7 @@ void ChartWidget::paintLegend(QPainter &painter, const QRect &rect, const QStrin
         const QString &label = labels.at(i);
         QColor swatchColor = colorFor(i, label);
         if (isDimmed(label))
-            swatchColor.setAlphaF(0.3);
+            swatchColor.setAlphaF(0.3f);
         const QRect swatch(rect.left() + Margin, y + 2, sw, sw);
         painter.fillRect(swatch, swatchColor);
         mLegendEntries << LegendEntry{QRect(rect.left() + Margin, y, sw + 4 + textWidth, fm.height()),
@@ -457,7 +457,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
 
     const QColor textColor = palette().color(QPalette::Text);
     QColor gridColor = textColor;
-    gridColor.setAlphaF(0.15);
+    gridColor.setAlphaF(0.15f);
     const double slot = double(horizontal ? plot.height() : plot.width()) / nCat;
     auto catPos = [&](double i) { return (horizontal ? plot.top() : plot.left()) + slot * (i + 0.5); };
     auto valPos = [&](double v) {
@@ -512,7 +512,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
         for (int s = 0; s < nSer; ++s) {
             QColor barColor = colorFor(s, mData.series.at(s));
             if (isDimmed(mData.series.at(s)))
-                barColor.setAlphaF(0.2);
+                barColor.setAlphaF(0.2f);
             painter.setPen(Qt::NoPen);
             painter.setBrush(barColor);
             for (int c = 0; c < nCat; ++c) {
@@ -569,7 +569,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
             painter.setPen(Qt::NoPen);
             for (int s = 0; s < nSer; ++s) {
                 QColor fill = colorFor(s, mData.series.at(s));
-                fill.setAlphaF(isDimmed(mData.series.at(s)) ? 0.05 : isHighlighted(mData.series.at(s)) ? 0.3 : 0.18);
+                fill.setAlphaF(isDimmed(mData.series.at(s)) ? 0.05f : isHighlighted(mData.series.at(s)) ? 0.3f : 0.18f);
                 painter.setBrush(fill);
                 for (const QPolygonF &r : std::as_const(runs[s])) {
                     QPainterPath area = curvePath(r);
@@ -593,7 +593,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
             QColor color = colorFor(s, mData.series.at(s));
             const bool dimmed = isDimmed(mData.series.at(s));
             if (dimmed)
-                color.setAlphaF(0.25);
+                color.setAlphaF(0.25f);
             const qreal width = isHighlighted(mData.series.at(s)) ? 3.5 : 2.0;
             for (const QPolygonF &r : std::as_const(runs[s])) {
                 painter.setPen(QPen(color, width));
@@ -648,7 +648,9 @@ void ChartWidget::paintPie(QPainter &painter, const QRect &area, QStringList &no
 
     int negatives = 0;
     for (int s = 0; s < nPies; ++s) {
-        const QRectF cell(pies.left() + (s % cols) * cellW, pies.top() + (s / cols) * cellH, cellW, cellH);
+        const int col = s % cols;
+        const int row = s / cols;   // integer division intended: the grid row of this pie
+        const QRectF cell(pies.left() + col * cellW, pies.top() + row * cellH, cellW, cellH);
         if (titles) {
             painter.setPen(textColor);
             painter.drawText(QRectF(cell.left(), cell.top(), cell.width(), titleH), Qt::AlignCenter,
@@ -682,7 +684,7 @@ void ChartWidget::paintPie(QPainter &painter, const QRect &area, QStringList &no
             path.closeSubpath();
             QColor color = colorFor(c, mData.categories.at(c));
             if (isDimmed(mData.categories.at(c)))
-                color.setAlphaF(0.25);
+                color.setAlphaF(0.25f);
             if (isHighlighted(mData.categories.at(c))) {
                 // pull highlighted slices out of the pie
                 const double mid = qDegreesToRadians(angle - span / 2);
@@ -753,7 +755,7 @@ void ChartWidget::paintNet3D(QPainter &painter, const QRect &area)
     QFontMetrics fm(painter.font());
     const QColor textColor = palette().color(QPalette::Text);
     QColor gridColor = textColor;
-    gridColor.setAlphaF(0.25);
+    gridColor.setAlphaF(0.25f);
 
     // normalized model coordinates: x = category, y = series, z = value
     auto modelPoint = [&](double cat, double ser, double value) {
@@ -906,7 +908,7 @@ void ChartWidget::paintNet3D(QPainter &painter, const QRect &area)
                     const double lx = -0.4, ly = -0.5, lz = 0.77;   // normalized
                     light = 0.55 + 0.45 * qAbs((nx * lx + ny * ly + nz * lz) / len);
                 }
-                color = QColor::fromHsvF(color.hsvHueF(), color.hsvSaturationF(), float(color.valueF() * light));
+                color = QColor::fromHsvF(color.hsvHueF(), color.hsvSaturationF(), float(double(color.valueF()) * light));
                 // the pen closes the hairline gaps antialiasing leaves between neighbor cells
                 painter.setPen(QPen(color, 1));
                 painter.setBrush(color);
@@ -1245,7 +1247,8 @@ QColor ChartWidget::heightColor(double t) const
     float h1 = mLowColor.hsvHueF(), h2 = mHighColor.hsvHueF();
     if (h1 < 0) h1 = h2 < 0 ? 0.f : h2;     // achromatic colors have no hue
     if (h2 < 0) h2 = h1;
-    auto mix = [t](float a, float b) { return float(a + (b - a) * t); };
+    const float ft = float(t);
+    auto mix = [ft](float a, float b) { return a + (b - a) * ft; };
     return QColor::fromHsvF(mix(h1, h2), mix(mLowColor.hsvSaturationF(), mHighColor.hsvSaturationF()),
                             mix(mLowColor.valueF(), mHighColor.valueF()));
 }
