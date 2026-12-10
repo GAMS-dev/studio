@@ -88,7 +88,7 @@ public:
 
     virtual void setVisibleLineCount(int visibleLines);
     virtual int visibleLineCount() const;
-    int reducedVisibleLineCount();
+    int reducedVisibleLineCount() const;
     virtual bool setVisibleTopLine(double region) = 0;
     virtual bool setVisibleTopLine(int lineNr) = 0;
     virtual int moveVisibleTopLine(int lineDelta) = 0;

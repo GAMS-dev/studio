@@ -10,7 +10,6 @@ SOURCES += \
     $$SRCPATH/commonpaths.cpp \
     $$SRCPATH/common.cpp                        \
     $$SRCPATH/editors/abstracttextmapper.cpp \
-    $$SRCPATH/editors/chunktextmapper.cpp \
     $$SRCPATH/editors/defaultsystemlogger.cpp \
     $$SRCPATH/editors/editorhelper.cpp \
     $$SRCPATH/editors/logparser.cpp \
@@ -59,7 +58,6 @@ HEADERS += \
     $$SRCPATH/commonpaths.h \
     $$SRCPATH/editors/abstractsystemlogger.h \
     $$SRCPATH/editors/abstracttextmapper.h \
-    $$SRCPATH/editors/chunktextmapper.h \
     $$SRCPATH/editors/defaultsystemlogger.h \
     $$SRCPATH/editors/editorhelper.h \
     $$SRCPATH/editors/logparser.h \

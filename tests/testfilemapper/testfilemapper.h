@@ -35,6 +35,7 @@ private slots:
 
     void testFile();
     void testPosAndAnchor();
+    void testScrollToEnd();
 
 private:
     gams::studio::FastFileMapper *mMapper;

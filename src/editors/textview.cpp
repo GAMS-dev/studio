@@ -61,6 +61,7 @@ TextView::TextView(TextKind kind, QWidget *parent) : QAbstractScrollArea(parent)
 
 //        connect(mm, &MemoryMapper::appendDisplayLines, this, &TextView::appendedLines);
         connect(mm, &MemoryMapper::updateView, this, &TextView::updateView);
+        mm->setHideSolverOutput(Settings::settings()->toBool(skEdHideSolverOutput));
         mMapper = mm;
     }
     mMapper->setEncoding(Encoding::defaultEncoding(Settings::settings()->toInt(skDefaultCodecMib)));
@@ -101,6 +102,8 @@ TextView::TextView(TextKind kind, QWidget *parent) : QAbstractScrollArea(parent)
     connect(mEdit, &TextViewEdit::continueSearchPressed, this, &TextView::continueSearchPressed);
     connect(mEdit, &TextViewEdit::hasHRef, this, &TextView::hasHRef);
     connect(mEdit, &TextViewEdit::jumpToHRef, this, &TextView::jumpToHRef);
+    connect(mEdit, &TextViewEdit::hideSolverOutputChanged, this, &TextView::setHideSolverOutput);
+    connect(mEdit, &TextViewEdit::foldingChanged, this, &TextView::refreshFolding);
     connect(mEdit, &TextViewEdit::topLineMoved, this, &TextView::updateView);
     connect(mEdit, &TextViewEdit::selectWord, this, &TextView::selectWord);
     connect(mEdit->horizontalScrollBar(), &QScrollBar::rangeChanged, this, &TextView::applyInnerHScroll);
@@ -1052,6 +1055,24 @@ QString findLstHRef(const QTextBlock &block)
     if (!cursor.charFormat().anchorHref().isEmpty())
         return cursor.charFormat().anchorHref();
     return QString();
+}
+
+void TextView::setHideSolverOutput(bool hide)
+{
+    if (mMapper->kind() != AbstractTextMapper::memoryMapper) return;
+    static_cast<MemoryMapper*>(mMapper)->setHideSolverOutput(hide);
+    refreshFolding();
+}
+
+void TextView::refreshFolding()
+{
+    // the line count changed: update the scrollbar and the content immediately
+    updateVScrollZone();
+    emit blockCountChanged();
+    updateView();
+    topLineMoved();
+    mEdit->lineNumberArea()->update();
+    mEdit->viewport()->update();
 }
 
 void TextView::findClosestLstRef(const QTextCursor &cursor)

@@ -126,10 +126,10 @@ public:
     QString currentFindSelection(bool keep, bool &isCurrentWord);
     void disconnectTimers() override;
     int foldStart(int line, bool &folded, QString *closingSymbol = nullptr, const QString *usedParenheses = nullptr) const;
-    void foldAll(bool onlyDCO = false);
-    void unfoldAll();
-    bool toggleFolding(QTextBlock block);
-    QTextBlock findFoldStart(QTextBlock block) const;
+    virtual void foldAll(bool onlyDCO = false);
+    virtual void unfoldAll();
+    virtual bool toggleFolding(QTextBlock block);
+    virtual QTextBlock findFoldStart(QTextBlock block) const;
     void jumpTo(int line, int column = 0) override;
     void setCompleter(CodeCompleter *completer);
     SnippetControl *snippetControl() { return &mSnippetControl; }
@@ -164,6 +164,9 @@ protected:
     void profilerContextMenuEvent(QContextMenuEvent *e);
     void profilerHeaderContextMenuEvent(QContextMenuEvent *e);
     void lineNumberAreaPaintEvent(QPaintEvent *event);
+    void paintFoldBoxes(QPaintEvent *e);
+    const LinePair &foldMark() const { return mFoldMark; }
+    void clearFoldMark() { mFoldMark = LinePair(); }
     void paintTextBox(QPainter *painter, int iRect, QRect gapRect, QString text, qreal alpha = -1.);
     void profilerPaintEvent(QPaintEvent *event);
     void profilerPaintHeaderEvent(QPaintEvent *event);
@@ -172,6 +175,8 @@ protected:
     virtual QString lineNrText(int blockNr);
     virtual bool showLineNr() const;
     virtual bool showFolding() const;
+    virtual bool showCurrentLineMark() const;
+    virtual QColor foldRangeColor(int line) const;
     void setAllowBlockEdit(bool allow);
     virtual void recalcWordUnderCursor(bool gotoStart = false);
     void extraSelBlockEdit(QList<QTextEdit::ExtraSelection>& selections);

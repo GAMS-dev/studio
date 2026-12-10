@@ -117,6 +117,19 @@ void TestFileMapper::testFile()
 }
 
 
+void TestFileMapper::testScrollToEnd()
+{
+    // scrolling stops at the end of the scrollbar range of the TextView
+    int maxTop = mMapper->lineCount() - mMapper->reducedVisibleLineCount();
+    QVERIFY(!mMapper->setVisibleTopLine(mMapper->lineCount()));
+    QCOMPARE(mMapper->visibleTopLine(), maxTop);
+    QVERIFY(mMapper->setVisibleTopLine(maxTop));
+    QVERIFY(mMapper->atTail());
+    QCOMPARE(mMapper->moveVisibleTopLine(5), 5);    // the remaining delta
+    QCOMPARE(mMapper->visibleTopLine(), maxTop);
+    QVERIFY(mMapper->lines(0, mMapper->reducedVisibleLineCount()).contains("This is line 5000 of the testfile"));
+}
+
 void TestFileMapper::testPosAndAnchor()
 {
     // ---------- check position and anchor handling

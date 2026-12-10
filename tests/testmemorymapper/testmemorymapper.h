@@ -25,6 +25,10 @@
 
 using gams::studio::MemoryMapper;
 
+///
+/// These tests only use the public interface of the MemoryMapper. They describe the expected behavior of the
+/// process log, independent of the internal storage structure.
+///
 class TestMemoryMapper : public QObject
 {
     Q_OBJECT
@@ -33,20 +37,54 @@ private slots:
     void init();
     void cleanup();
 
-    void testAddLine();
+    // line assembly
+    void testLineSplitting();
+    void testOpenLineContinued();
+    void testCarriageReturnOverwrites();
+    void testAppendLinesSignal();
+    void testRunEndsWithEmptyLine();
 
-//    void testReadChunk0();
-//    void testReadChunk1();
-//    void testMoveBackAChunk();
-//    void testFetchBeyondChunk();
-//    void testReadLines();
-//    void testUpdateLineCounting();
-//    void testPeekChunkLineNrs();
-//    void testLineNrEstimation();
-//    void testPosAndAnchor();
+    // runs
+    void testOldRunsAreGrayed();
+    void testKeptRunCount();
+    void testReset();
+
+    // remote output
+    void testRemoteLinesMarked();
+
+    // limiting the size of a run
+    void testShrinkKeepsHeadAndTail();
+    void testShrinkWithLongRun();
+
+    // links and errors
+    void testErrorMarks();
+    void testErrorText();
+    void testRegisterGeneratedFile();
+    void testFirstErrorLine();
+    void testFirstErrorLineAfterShrink();
+    void testFindClosestLst();
+
+    // solver output
+    void testSolverSection();
+    void testHideSolverOutput();
+    void testToggleSection();
+    void testRunningSection();
+    void testSearchInHiddenSection();
+    void testSectionWithOmittedLines();
+
+    // navigation
+    void testScrolling();
+    void testSelection();
+    void testSearch();
 
 private:
-    MemoryMapper *mMapper;
+    void startRun(int runBudget = 0);
+    void feed(const QByteArray &data);
+    void feedLines(int from, int to, const QByteArray &suffix = " ########");
+    bool find(const QRegularExpression &regex, QTextDocument::FindFlags flags = QTextDocument::FindFlags());
+    QStringList contentLines(QList<gams::studio::LineFormat> *formats = nullptr);
+
+    MemoryMapper *mMapper = nullptr;
 };
 
 #endif // TESTMEMORYMAPPER_H

@@ -1361,55 +1361,60 @@ void CodeEdit::paintEvent(QPaintEvent* e)
     if (mBlockEdit) {
         mBlockEdit->paintEvent(e);
     }
-    if (showFolding()) {
-        QTextBlock block = firstVisibleBlock();
-        int blockNumber = block.blockNumber();
-        QRectF fRect = blockBoundingGeometry(block).translated(contentOffset());
-        int top = static_cast<int>(fRect.top());
-        int bottom = top + static_cast<int>(fRect.height());
-        QPainter painter(viewport());
-        painter.save();
-        QRect paintRect(e->rect());
-        while (block.isValid() && top <= paintRect.bottom()) {
-            if (block.isVisible() && bottom >= paintRect.top()) {
-                int foldPos = 0;
-                bool folded = false;
-                QString closingSymbol;
-                int foldRes = foldState(blockNumber, folded, &foldPos, &closingSymbol);
-                if (foldRes % 3 == 2) {
-                    QString text = QString("... ") + closingSymbol;
-                    // calculate rect
-                    QTextLine lin = block.layout()->lineAt(block.lineCount()-1);
-                    QRectF r = lin.naturalTextRect();
-                    r.moveTop(r.top() + top);
-                    r.moveLeft(r.left() + r.width() + r.height()/2);
-                    QRectF tRect = painter.boundingRect(r, Qt::AlignLeft | Qt::AlignVCenter, text);
-                    r.setWidth(tRect.width()+2);
+    if (showFolding())
+        paintFoldBoxes(e);
+}
 
-                    // draw the additional line for folded blocks
-                    QRect foldRect(0, bottom-1, int(r.left()+r.height()), 1);
-                    painter.fillRect(foldRect, toColor(Theme::Edit_foldLineBg));
+void CodeEdit::paintFoldBoxes(QPaintEvent *e)
+{
+    // draws a box with the closing symbol behind the folded lines
+    QTextBlock block = firstVisibleBlock();
+    int blockNumber = block.blockNumber();
+    QRectF fRect = blockBoundingGeometry(block).translated(contentOffset());
+    int top = static_cast<int>(fRect.top());
+    int bottom = top + static_cast<int>(fRect.height());
+    QPainter painter(viewport());
+    painter.save();
+    QRect paintRect(e->rect());
+    while (block.isValid() && top <= paintRect.bottom()) {
+        if (block.isVisible() && bottom >= paintRect.top()) {
+            int foldPos = 0;
+            bool folded = false;
+            QString closingSymbol;
+            int foldRes = foldState(blockNumber, folded, &foldPos, &closingSymbol);
+            if (foldRes % 3 == 2) {
+                QString text = QString("... ") + closingSymbol;
+                // calculate rect
+                QTextLine lin = block.layout()->lineAt(block.lineCount()-1);
+                QRectF r = lin.naturalTextRect();
+                r.moveTop(r.top() + top);
+                r.moveLeft(r.left() + r.width() + r.height()/2);
+                QRectF tRect = painter.boundingRect(r, Qt::AlignLeft | Qt::AlignVCenter, text);
+                r.setWidth(tRect.width()+2);
 
-                    // draw folding block
-                    qreal rad = r.height() / 3;
-                    painter.setPen(toColor(Theme::Edit_foldLineBg));
-                    painter.setBrush(toColor(Theme::Edit_foldLineBg));
-                    painter.drawRoundedRect(r, rad, rad);
-                    QFont f = painter.font();
-                    f.setBold(true);
-                    painter.setFont(f);
-                    r.setHeight(r.height()-1);
-                    painter.setPen(toColor(Theme::Edit_foldLineFg));
-                    painter.drawText(r, Qt::AlignLeft | Qt::AlignVCenter, text);
-                }
+                // draw the additional line for folded blocks
+                QRect foldRect(0, bottom-1, int(r.left()+r.height()), 1);
+                painter.fillRect(foldRect, toColor(Theme::Edit_foldLineBg));
+
+                // draw folding block
+                qreal rad = r.height() / 3;
+                painter.setPen(toColor(Theme::Edit_foldLineBg));
+                painter.setBrush(toColor(Theme::Edit_foldLineBg));
+                painter.drawRoundedRect(r, rad, rad);
+                QFont f = painter.font();
+                f.setBold(true);
+                painter.setFont(f);
+                r.setHeight(r.height()-1);
+                painter.setPen(toColor(Theme::Edit_foldLineFg));
+                painter.drawText(r, Qt::AlignLeft | Qt::AlignVCenter, text);
             }
-            block = block.next();
-            top = bottom;
-            bottom = top + static_cast<int>(blockBoundingRect(block).height());
-            ++blockNumber;
         }
-        painter.restore();
+        block = block.next();
+        top = bottom;
+        bottom = top + static_cast<int>(blockBoundingRect(block).height());
+        ++blockNumber;
     }
+    painter.restore();
 }
 
 void CodeEdit::contextMenuEvent(QContextMenuEvent* e)
@@ -3062,6 +3067,17 @@ bool CodeEdit::showFolding() const
     return true;
 }
 
+bool CodeEdit::showCurrentLineMark() const
+{
+    return true;
+}
+
+QColor CodeEdit::foldRangeColor(int line) const
+{
+    Q_UNUSED(line)
+    return QColor();    // no permanent marking of foldable ranges
+}
+
 void CodeEdit::setAllowBlockEdit(bool allow)
 {
     mAllowBlockEdit = allow;
@@ -3105,8 +3121,8 @@ void CodeEdit::lineNumberAreaPaintEvent(QPaintEvent *event)
     QRect foldRect(widthForNr, top, paintRect.width()-widthForNr, static_cast<int>(fRect.height())+1);
     while (block.isValid() && top <= paintRect.bottom()) {
         if (block.isVisible() && bottom >= paintRect.top()) {
-            bool mark = mBlockEdit ? mBlockEdit->hasBlock(block.blockNumber())
-                                   : blockNumber >= markFrom && blockNumber <= markTo;
+            bool mark = showCurrentLineMark() && (mBlockEdit ? mBlockEdit->hasBlock(block.blockNumber())
+                                                             : blockNumber >= markFrom && blockNumber <= markTo);
             if (mark) {
                 markRect.moveTop(top);
                 markRect.setHeight(bottom-top);
@@ -3137,6 +3153,12 @@ void CodeEdit::lineNumberAreaPaintEvent(QPaintEvent *event)
             if (showFolding()) {
                 bool folded = false;
                 int foldRes = foldState(blockNumber, folded);
+                QColor rangeColor = foldRangeColor(blockNumber);
+                if (foldRes <= 2 && rangeColor.isValid()) {
+                    foldRect.moveTop(top);
+                    foldRect.setHeight(bottom-top);
+                    painter.fillRect(foldRect, rangeColor);
+                }
                 if (foldRes > 2) {
                     foldRect.moveTop(top);
                     foldRect.setHeight(bottom-top);

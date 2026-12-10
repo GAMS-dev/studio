@@ -18,6 +18,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 #include "textviewedit.h"
+#include "memorymapper.h"
 #include "search/searchdialog.h"
 #include "search/searchlocator.h"
 #include "keys.h"
@@ -296,9 +297,17 @@ void TextViewEdit::contextMenuEvent(QContextMenuEvent *e)
         lastAct = act;
     }
     QAction act("Clear Log", this);
+    QAction hideAct("Hide Solver Output", this);
     if (mMapper.kind() == AbstractTextMapper::memoryMapper) {
         connect(&act, &QAction::triggered, &mMapper, &AbstractTextMapper::reset);
         menu->addAction(&act);
+        hideAct.setCheckable(true);
+        hideAct.setChecked(static_cast<MemoryMapper&>(mMapper).hideSolverOutput());
+        connect(&hideAct, &QAction::toggled, this, [this](bool hide) {
+            mSettings->setBool(skEdHideSolverOutput, hide);
+            emit hideSolverOutputChanged(hide);
+        });
+        menu->addAction(&hideAct);
     }
 
     menu->exec(e->globalPos());
@@ -490,6 +499,130 @@ QList<int> TextViewEdit::toolTipLstNumbers(const QPoint &mousePos)
 void TextViewEdit::paintEvent(QPaintEvent *e)
 {
     AbstractEdit::paintEvent(e);
+    if (showFolding())
+        paintFoldBoxes(e);
+}
+
+// ------------------------------------------------------------------------------------------------ folding
+// The document only holds the visible part of the log, the folding state is provided by the MemoryMapper.
+// The line numbers of these functions are local (the block numbers of the document). In debug mode each log line
+// is shown in two blocks (raw and parsed), the fold of a header is shown at the parsed block.
+
+MemoryMapper *TextViewEdit::memoryMapper() const
+{
+    if (mMapper.kind() != AbstractTextMapper::memoryMapper) return nullptr;
+    return static_cast<MemoryMapper*>(&mMapper);
+}
+
+int TextViewEdit::logLine(int localLine) const
+{
+    return mMapper.visibleTopLine() + (mMapper.debugMode() ? localLine / 2 : localLine);
+}
+
+int TextViewEdit::localLine(int logLine, bool lastBlock) const
+{
+    int local = logLine - mMapper.visibleTopLine();
+    if (!mMapper.debugMode()) return local;
+    return local * 2 + (lastBlock ? 1 : 0);
+}
+
+bool TextViewEdit::showFolding() const
+{
+    return mMapper.kind() == AbstractTextMapper::memoryMapper;
+}
+
+QColor TextViewEdit::foldRangeColor(int line) const
+{
+    // the lines of a foldable section are always marked: 40% of the hover color over the background
+    MemoryMapper *mm = memoryMapper();
+    if (!mm || mm->foldHeaderOf(logLine(line)) < 0) return QColor();
+    const float ratio = 0.4f;
+    QColor fold = toColor(Theme::Edit_linenrAreaFoldBg);
+    QColor back = toColor(Theme::Edit_linenrAreaBg);
+    return QColor::fromRgbF(fold.redF() * ratio + back.redF() * (1.f - ratio),
+                            fold.greenF() * ratio + back.greenF() * (1.f - ratio),
+                            fold.blueF() * ratio + back.blueF() * (1.f - ratio));
+}
+
+int TextViewEdit::lineNumberAreaWidth()
+{
+    // without line numbers the base only reserves space for the marks
+    int res = CodeEdit::lineNumberAreaWidth();
+    if (showFolding())
+        res += iconSize() + (res ? 0 : 3);
+    return res;
+}
+
+int TextViewEdit::foldState(int line, bool &folded, int *start, QString *closingSymbol) const
+{
+    folded = false;
+    if (start) *start = -1;
+    MemoryMapper *mm = memoryMapper();
+    if (!mm) return 0;
+    int res = 0;
+    MemoryMapper::FoldInfo fold;
+    if (localLine(logLine(line), true) == line)  // in debug mode only the parsed block shows the fold
+        fold = mm->foldAt(logLine(line));
+    if (fold.isValid()) {
+        folded = fold.folded;
+        if (start) *start = 0;
+        if (closingSymbol)
+            *closingSymbol = QString("%1 output: %2 line%3").arg(fold.title).arg(fold.lineCount)
+                                                             .arg(fold.lineCount == 1 ? "" : "s");
+        res = folded ? 2 : 1;
+    }
+    const LinePair &mark = foldMark();
+    if (mark.pos >= 0 && mark.pos <= mark.match && line >= mark.pos && line <= mark.match)
+        res += 3;
+    return res;
+}
+
+LinePair TextViewEdit::findFoldBlock(int line, bool onlyThisLine) const
+{
+    MemoryMapper *mm = memoryMapper();
+    if (!mm || line < 0) return LinePair();
+    int header = onlyThisLine ? logLine(line) : mm->foldHeaderOf(logLine(line));
+    MemoryMapper::FoldInfo fold = mm->foldAt(header);
+    if (!fold.isValid()) return LinePair();
+    return LinePair(localLine(fold.header), localLine(fold.last, true), true);
+}
+
+QTextBlock TextViewEdit::findFoldStart(QTextBlock block) const
+{
+    MemoryMapper *mm = memoryMapper();
+    if (!mm || !block.isValid()) return QTextBlock();
+    int header = mm->foldHeaderOf(logLine(block.blockNumber()));
+    if (header < mMapper.visibleTopLine()) return QTextBlock();   // the header is above the visible part
+    return document()->findBlockByNumber(localLine(header, true));
+}
+
+bool TextViewEdit::toggleFolding(QTextBlock block)
+{
+    MemoryMapper *mm = memoryMapper();
+    if (!mm || !block.isValid()) return false;
+    int header = mm->foldHeaderOf(logLine(block.blockNumber()));
+    if (header < 0 || !mm->toggleFold(header)) return false;
+    clearFoldMark();
+    emit foldingChanged();
+    return true;
+}
+
+void TextViewEdit::foldAll(bool onlyDCO)
+{
+    MemoryMapper *mm = memoryMapper();
+    if (!mm || onlyDCO) return;
+    mm->collapseAll(true);
+    clearFoldMark();
+    emit foldingChanged();
+}
+
+void TextViewEdit::unfoldAll()
+{
+    MemoryMapper *mm = memoryMapper();
+    if (!mm) return;
+    mm->collapseAll(false);
+    clearFoldMark();
+    emit foldingChanged();
 }
 
 QString TextViewEdit::getToolTipText(const QPoint &pos)

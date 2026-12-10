@@ -133,6 +133,7 @@ enum SettingsKey {
     skEdLineWrapEditor,
     skEdLineWrapProcess,
     skEdClearLog,
+    skEdHideSolverOutput,
     skEdProfilerCols,
     skEdProfilerPrevCols,
     skEdWordUnderCursor,

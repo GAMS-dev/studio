@@ -99,7 +99,8 @@ bool FastFileMapper::setVisibleTopLine(double region)
 
 bool FastFileMapper::setVisibleTopLine(int lineNr)
 {
-    int validLineNr = qMax(0, qMin(lineNr, lineCount() - visibleLineCount()));
+    // the same limit as the scrollbar of the TextView
+    int validLineNr = qMax(0, qMin(lineNr, lineCount() - reducedVisibleLineCount()));
     mVisibleTopLine = validLineNr;
     return lineNr == validLineNr;
 }

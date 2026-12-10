@@ -20,7 +20,7 @@
 #ifndef TEXTVIEW_H
 #define TEXTVIEW_H
 
-#include "chunktextmapper.h"
+#include "abstracttextmapper.h"
 #include "syntax/textmarkrepo.h"
 #include "editors/abstractedit.h"
 #include "editors/logparser.h"
@@ -115,6 +115,8 @@ private slots:
     void editKeyPressEvent(QKeyEvent *event);
     void updatePosAndAnchor(bool toWordStart = false);
     void findClosestLstRef(const QTextCursor &cursor);
+    void setHideSolverOutput(bool hide);
+    void refreshFolding();
     void updateVScrollZone();
 
 protected slots:

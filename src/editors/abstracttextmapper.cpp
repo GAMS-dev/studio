@@ -74,7 +74,7 @@ int AbstractTextMapper::visibleLineCount() const
     return mVisibleLineCount;
 }
 
-int AbstractTextMapper::reducedVisibleLineCount()
+int AbstractTextMapper::reducedVisibleLineCount() const
 {
     return qCeil(visibleLineCount() * 0.95);
 }

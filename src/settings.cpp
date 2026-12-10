@@ -388,6 +388,7 @@ QHash<SettingsKey, Settings::KeyData> Settings::generateKeys()
     safelyAdd(res, skEdLineWrapEditor, scUser, {"editor","lineWrapEditor"}, false);
     safelyAdd(res, skEdLineWrapProcess, scUser, {"editor","lineWrapProcess"}, false);
     safelyAdd(res, skEdClearLog, scUser, {"editor","clearLog"}, false);
+    safelyAdd(res, skEdHideSolverOutput, scUser, {"editor","hideSolverOutput"}, false);
     safelyAdd(res, skEdProfilerCols, scUser, {"editor","ProfilerCols"}, 7);
     safelyAdd(res, skEdProfilerPrevCols, scUser, {"editor","ProfilerPrevCols"}, 7);
     safelyAdd(res, skEdWordUnderCursor, scUser, {"editor","wordUnderCursor"}, false);

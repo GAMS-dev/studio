@@ -103,7 +103,6 @@ SOURCES += \
     crash/crashreport.cpp \
     editors/abstractedit.cpp \
     editors/abstracttextmapper.cpp \
-    editors/chunktextmapper.cpp \
     editors/codecompleter.cpp \
     editors/codeedit.cpp \
     editors/defaultsystemlogger.cpp \
@@ -355,7 +354,6 @@ HEADERS += \
     editors/abstractedit.h \
     editors/abstractsystemlogger.h \
     editors/abstracttextmapper.h \
-    editors/chunktextmapper.h \
     editors/codecompleter.h \
     editors/codeedit.h \
     editors/defaultsnippets.h \

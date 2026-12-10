@@ -27,13 +27,24 @@
 namespace gams {
 namespace studio {
 
+class MemoryMapper;
+
 class TextViewEdit : public CodeEdit
 {
     Q_OBJECT
 public:
     TextViewEdit(AbstractTextMapper &mapper, QWidget *parent = nullptr);
     bool showLineNr() const override { return false; }
-    bool showFolding() const override { return false; }
+    bool showFolding() const override;
+    bool showCurrentLineMark() const override { return false; }
+    QColor foldRangeColor(int line) const override;
+    int lineNumberAreaWidth() override;
+    int foldState(int line, bool &folded, int *start = nullptr, QString *closingSymbol = nullptr) const override;
+    LinePair findFoldBlock(int line, bool onlyThisLine = false) const override;
+    QTextBlock findFoldStart(QTextBlock block) const override;
+    bool toggleFolding(QTextBlock block) override;
+    void foldAll(bool onlyDCO = false) override;
+    void unfoldAll() override;
     void protectWordUnderCursor(bool protect);
     bool hasSelection() const override;
     void disconnectTimers() override;
@@ -57,6 +68,8 @@ signals:
     void topLineMoved();
     void findClosestLstRef(const QTextCursor &cursor);
     void selectWord(int localLine, int charFrom, int charTo);
+    void hideSolverOutputChanged(bool hide);
+    void foldingChanged();
 
 public slots:
     void copySelection() override;
@@ -88,6 +101,9 @@ protected:
 
 private:
     int topVisibleLine() override;
+    MemoryMapper *memoryMapper() const;
+    int logLine(int localLine) const;
+    int localLine(int logLine, bool lastBlock = false) const;
     int scrollMs(int delta);
     int autoScrollMs();
     void endDrag();
