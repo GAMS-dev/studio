@@ -422,6 +422,8 @@ QHash<SettingsKey, Settings::KeyData> Settings::generateKeys()
     safelyAdd(res, skGdxDefaultPrecision, scUser, {"gdxViewer","gdxDefaultPrecision"}, 6);
     safelyAdd(res, skGdxDefaultRestoreSqueezeZeroes, scUser, {"gdxViewer","gdxDefaultRestoreSqueezeZeroes"}, false);
     safelyAdd(res, skGdxSelectedItemsFirst, scUser, {"gdxViewer","gdxSelectedItemsFirst"}, false);
+    safelyAdd(res, skGdxChartTypeLowDim, scUser, {"gdxViewer","chartTypeLowDim"}, "line");
+    safelyAdd(res, skGdxChartTypeHighDim, scUser, {"gdxViewer","chartTypeHighDim"}, "net3d");
 
     // MIRO settings page
     safelyAdd(res, skMiroInstallPath, scUser, {"miro","installationLocation"}, QString());

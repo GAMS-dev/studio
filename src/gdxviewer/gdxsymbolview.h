@@ -43,6 +43,7 @@ class GdxSymbolView;
 class GdxSymbol;
 class NestedHeaderView;
 class HeatmapDelegate;
+class ChartDialog;
 
 class GdxSymbolView : public QWidget
 {
@@ -137,6 +138,8 @@ private:
     void toggleView();
     void heatmapChanged();
     void updateHeatmapButton();
+    void updateChartButton();
+    void showChart();
 
     void selectAll();
     void resetValFormat();
@@ -159,6 +162,7 @@ private:
     QAbstractItemDelegate *mOriListDelegate = nullptr;
     QAbstractItemDelegate *mOriTableDelegate = nullptr;
     HeatmapDelegate *mHeatmapDelegate = nullptr;
+    ChartDialog *mChartDialog = nullptr;
     QString mHeatmapTooltipBase;
 
     bool mTableView = false;

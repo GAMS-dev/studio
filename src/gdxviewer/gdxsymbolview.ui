@@ -355,6 +355,19 @@
       </spacer>
      </item>
      <item>
+      <widget class="QPushButton" name="pbChart">
+       <property name="enabled">
+        <bool>false</bool>
+       </property>
+       <property name="toolTip">
+        <string>Shows the visible content of the table view as line chart or 3D net</string>
+       </property>
+       <property name="text">
+        <string>Chart</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="tbHeatmap">
        <property name="enabled">
         <bool>false</bool>

@@ -167,6 +167,8 @@ enum SettingsKey {
     skGdxDefaultPrecision,
     skGdxDefaultRestoreSqueezeZeroes,
     skGdxSelectedItemsFirst,
+    skGdxChartTypeLowDim,
+    skGdxChartTypeHighDim,
 
     // MIRO settings page
     skMiroInstallPath,

@@ -137,7 +137,7 @@ QVariant TableViewModel::data(const QModelIndex &index, int role) const
     if (!index.isValid())
         return QVariant();
 
-    if (role == Qt::DisplayRole || role == Qt::EditRole || role == Qt::UserRole) {
+    if (role == Qt::DisplayRole || role == Qt::EditRole || role == Qt::UserRole || role == RawValueRole) {
         QList<uint> keys;
         if (mNeedDummyRow)
             keys = mTvColHeaders[index.column()];
@@ -148,10 +148,14 @@ QVariant TableViewModel::data(const QModelIndex &index, int role) const
         if (mTvKeysToValIdx.contains(keys)) {
             double val = mSym->mValues[size_t(mTvKeysToValIdx[keys])];
             if (mSym->mType == GMS_DT_SET) {
+                if (role == RawValueRole)
+                    return QVariant();
                 if (role == Qt::UserRole)
                     return GMS_SV_UNDEF;
                 return mGdxSymbolTable->getElementText(int(val));
             }
+            if (role == RawValueRole)
+                return val;
             if (role == Qt::EditRole)  // copy action
                 return mSym->formatValue(val, true);
             if (role == Qt::UserRole) { // raw value

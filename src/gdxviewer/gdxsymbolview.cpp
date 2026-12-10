@@ -33,6 +33,7 @@
 #include "valuefilterdialog.h"
 #include "labelfilterdialog.h"
 #include "heatmapdelegate.h"
+#include "chartdialog.h"
 
 #include <QClipboard>
 #include <QWidgetAction>
@@ -166,6 +167,7 @@ GdxSymbolView::GdxSymbolView(QWidget *parent) :
     connect(mSqDefaults, &QCheckBox::toggled, this, &GdxSymbolView::toggleSqueezeDefaults);
     connect(ui->pbResetSortFilter, &QPushButton::clicked, this, &GdxSymbolView::resetSortFilter);
     connect(ui->pbToggleView, &QPushButton::clicked, this, &GdxSymbolView::toggleView);
+    connect(ui->pbChart, &QPushButton::clicked, this, &GdxSymbolView::showChart);
 
     connect(ui->pbSearchPrev, &QPushButton::clicked, this, [this](){ onSearch(true); });
     connect(ui->pbSearchForw, &QPushButton::clicked, this, [this](){ onSearch(); });
@@ -216,6 +218,7 @@ GdxSymbolView::GdxSymbolView(QWidget *parent) :
 
 GdxSymbolView::~GdxSymbolView()
 {
+    delete mChartDialog;  // parentless window that refers to ui->tvTableView
     delete mHeatmapDelegate;
     if (mTvModel)
         delete mTvModel;
@@ -308,6 +311,8 @@ void GdxSymbolView::toggleSqueezeDefaults(bool checked)
     }
     updateRecordCount();
     updateHeatmapButton();
+    if (mChartDialog)
+        mChartDialog->scheduleRefresh();
 }
 
 void GdxSymbolView::resetSortFilter()
@@ -692,6 +697,7 @@ void GdxSymbolView::showListView()
         autoResizeColumns();
         mLVFirstInit = false;
     }
+    updateChartButton();
 }
 
 void GdxSymbolView::showTableView(int colDim, const QList<int> &tvDimOrder)
@@ -715,6 +721,7 @@ void GdxSymbolView::showTableView(int colDim, const QList<int> &tvDimOrder)
         autoResizeColumns();
         mTVFirstInit = false;
     }
+    updateChartButton();
 }
 
 void GdxSymbolView::initTableViewModel(int colDim, const QList<int> &tvDimOrder)
@@ -805,6 +812,32 @@ void GdxSymbolView::updateHeatmapButton()
         ui->cbHeatmapFilter->setEnabled(allowHeatmap);
         heatmapChanged();
     }
+}
+
+void GdxSymbolView::updateChartButton()
+{
+    bool numeric = mSym && (mSym->type() == GMS_DT_PAR || mSym->type() == GMS_DT_VAR || mSym->type() == GMS_DT_EQU);
+    bool enabled = numeric && mSym->isLoaded() && mSym->dim() >= 1 && mTableView;
+    ui->pbChart->setEnabled(enabled);
+    if (!numeric)
+        ui->pbChart->setToolTip("Chart: only available for parameters, variables and equations");
+    else if (!mTableView)
+        ui->pbChart->setToolTip("Chart: switch to the table view to show its content as chart");
+    else
+        ui->pbChart->setToolTip("Shows the visible content of the table view as line chart or 3D net");
+    if (mChartDialog)
+        mChartDialog->setTableViewActive(mTableView);
+}
+
+void GdxSymbolView::showChart()
+{
+    if (!mChartDialog)
+        mChartDialog = new ChartDialog(ui->tvTableView, mSym->dim());
+    mChartDialog->setWindowTitle("Chart - " + mSym->name());
+    mChartDialog->setTableViewActive(mTableView);
+    mChartDialog->show();
+    mChartDialog->raise();
+    mChartDialog->activateWindow();
 }
 
 void GdxSymbolView::selectAll()
@@ -1242,6 +1275,7 @@ void GdxSymbolView::enableControls()
         ui->pbToggleView->setEnabled(true);
     ui->pbHeaderControls->setEnabled(true);
     updateHeatmapButton();
+    updateChartButton();
 }
 
 bool GdxSymbolView::matchAndSelect(int row, int col, QTableView *tv, QList<bool> matchInDim) {

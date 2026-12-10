@@ -37,6 +37,7 @@
 #include "support/checkforupdate.h"
 #include <numerics/doubleformatter.h>
 #include <gdxviewer/numericalformatcontroller.h>
+#include <gdxviewer/chartwidget.h>
 
 namespace gams {
 namespace studio {
@@ -122,6 +123,10 @@ SettingsDialog::SettingsDialog(MainWindow *parent)
 
     gdxviewer::NumericalFormatController::initPrecisionSpinBox(ui->sbPrecision);
     gdxviewer::NumericalFormatController::initFormatComboBox(ui->cbFormat);
+    for (gdxviewer::ChartWidget::Style style : gdxviewer::ChartWidget::styles()) {
+        ui->cb_gdxChartTypeLowDim->addItem(gdxviewer::ChartWidget::styleName(style), gdxviewer::ChartWidget::styleKey(style));
+        ui->cb_gdxChartTypeHighDim->addItem(gdxviewer::ChartWidget::styleName(style), gdxviewer::ChartWidget::styleKey(style));
+    }
 
     initColorPage();
     loadSettings();
@@ -193,6 +198,8 @@ SettingsDialog::SettingsDialog(MainWindow *parent)
     connect(ui->cbEngineExpireType, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
 
     connect(ui->cb_gdxDefaultSymbolView, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
+    connect(ui->cb_gdxChartTypeLowDim, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
+    connect(ui->cb_gdxChartTypeHighDim, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
     connect(ui->rb_decSepStudio, &QRadioButton::toggled, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepLocale, &QRadioButton::toggled, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepCustom, &QRadioButton::toggled, this, &SettingsDialog::setModified);
@@ -316,6 +323,8 @@ void SettingsDialog::loadSettings()
 
     // GDX Viewer
     ui->cb_gdxDefaultSymbolView->setCurrentIndex(mSettings->toInt(skGdxDefaultSymbolView));
+    ui->cb_gdxChartTypeLowDim->setCurrentIndex(qMax(0, ui->cb_gdxChartTypeLowDim->findData(mSettings->toString(skGdxChartTypeLowDim))));
+    ui->cb_gdxChartTypeHighDim->setCurrentIndex(qMax(0, ui->cb_gdxChartTypeHighDim->findData(mSettings->toString(skGdxChartTypeHighDim))));
     int decimalSeparator = mSettings->toInt(skGdxDecSepCopy);
     switch (decimalSeparator) {
         case 0: ui->rb_decSepStudio->setChecked(true); break;
@@ -497,6 +506,8 @@ void SettingsDialog::saveSettings()
 
     // GDX Viewer
     mSettings->setInt(skGdxDefaultSymbolView, ui->cb_gdxDefaultSymbolView->currentIndex());
+    mSettings->setString(skGdxChartTypeLowDim, ui->cb_gdxChartTypeLowDim->currentData().toString());
+    mSettings->setString(skGdxChartTypeHighDim, ui->cb_gdxChartTypeHighDim->currentData().toString());
     int decimalSeparator = 0;
     if (ui->rb_decSepStudio->isChecked())
         decimalSeparator = 0;

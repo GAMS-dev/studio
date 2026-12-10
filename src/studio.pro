@@ -177,6 +177,8 @@ SOURCES += \
     gdxviewer/gdxsymbolviewstate.cpp \
     gdxviewer/gdxviewer.cpp \
     gdxviewer/gdxviewerstate.cpp \
+    gdxviewer/chartdialog.cpp \
+    gdxviewer/chartwidget.cpp \
     gdxviewer/heatmapdelegate.cpp \
     gdxviewer/labelfilter.cpp \
     gdxviewer/labelfilterdelegate.cpp \
@@ -430,6 +432,8 @@ HEADERS += \
     gdxviewer/gdxsymbolviewstate.h \
     gdxviewer/gdxviewer.h \
     gdxviewer/gdxviewerstate.h \
+    gdxviewer/chartdialog.h \
+    gdxviewer/chartwidget.h \
     gdxviewer/heatmapdelegate.h \
     gdxviewer/labelfilter.h \
     gdxviewer/labelfilterdelegate.h \

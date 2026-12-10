@@ -1110,7 +1110,6 @@ void MainWindow::moveEvent(QMoveEvent *event)
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     Q_UNUSED(event)
-    DEB() << "Studio size: " << event->size();
     // JM: In the closing procedure the WindowFlag "Maximized" is deleted without resizing the window. That leads to a
     // resizeEvent with the wrong (maximized) size. Thus the metrics need to be taken into account here to skip that.
 

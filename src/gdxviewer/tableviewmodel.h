@@ -33,6 +33,9 @@ class TableViewModel : public QAbstractTableModel
     Q_OBJECT
 
 public:
+    // raw double of a cell regardless of heatmap settings; invalid for empty cells and sets
+    static const int RawValueRole = Qt::UserRole + 1;
+
     explicit TableViewModel(GdxSymbol* sym, GdxSymbolTableModel* gdxSymbolTable, QObject *parent = nullptr);
     ~TableViewModel();
 
