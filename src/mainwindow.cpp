@@ -85,6 +85,7 @@
 #include "tooltipproxystyle.h"
 #include "palettestylemanager.h"
 #include "crash/crashtests.h"
+#include "crash/crashreport.h"
 
 #ifdef __APPLE__
 # include "../platform/macos/macoscocoabridge.h"
@@ -4068,6 +4069,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
             closeFileEditors(meta->id());
         }
     }
+    DEB() << CrashReport::editorsClosedMarker();
     mTextMarkRepo.clear();
     delete mSettingsDialog;
     mSettingsDialog = nullptr;

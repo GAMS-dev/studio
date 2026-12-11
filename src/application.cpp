@@ -190,6 +190,8 @@ bool Application::init()
         }
     }
     mMainWindow->appendSystemLogInfo("Started: " + QCoreApplication::arguments().join(" "));
+    if (previousRun.closedEditors)
+        DEB() << "The previous session ended after all editors had been closed - no crash report";
     if (previousRun.failed) {
         QString popupText;
         QString popupNoWrap;
