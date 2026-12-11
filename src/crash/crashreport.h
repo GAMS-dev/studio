@@ -49,6 +49,10 @@ public:
     // process dies after this point (e.g. in destructors) the next run doesn't report a crash.
     static QString editorsClosedMarker();
 
+    // Call on regular exit right after the event loop ended: removes the lock file of this session and logs
+    // the result. Crashes after this point aren't reported on the next start.
+    static void releaseLock();
+
     // Call on regular exit: zips the log and the dumps written by CrashHandler::writeDump() in
     // this session next to the log. Returns the zip file or an empty string if there were no dumps.
     static QString zipSessionDumps();

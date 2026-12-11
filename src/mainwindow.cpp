@@ -4055,7 +4055,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     }
     mShutDown = true;
     on_actionClose_All_triggered();
-    ui->mainTabs->closeTab(0); // Welcome page only gets hidden before, now really close it
+    emit ui->mainTabs->closeTab(0); // Welcome page only gets hidden before, now really close it
 
     int ind = ui->logTabs->count() - 1;
     while (ind > 0) // The syslog is kept

@@ -173,6 +173,13 @@ QString& logFilePath()
     return file;
 }
 
+// The lock of this session, set by checkPreviousRun() if this session owns it
+QLockFile*& sessionLock()
+{
+    static QLockFile* lock = nullptr;
+    return lock;
+}
+
 constexpr char cShutdownMarker[] = "Studio shutdown: all editors have been closed";
 
 // True if one of the last lines of the log contains the shutdown marker
@@ -245,9 +252,12 @@ CrashReport::PreviousRun CrashReport::checkPreviousRun(const QString& logFile)
     if (!lastStart.isValid())
         qWarning() << "CrashReport: no timestamp for" << lockPath;
 
-    static QLockFile lock(lockPath); // removed by its destructor on clean exit only
+    static QLockFile lock(lockPath); // released by releaseLock(), its destructor is the fallback
     lock.setStaleLockTime(0);        // stale only if the owning process is gone
-    if (!lock.tryLock(0) || !leftOver)
+    if (!lock.tryLock(0))
+        return result;
+    sessionLock() = &lock;
+    if (!leftOver)
         return result;
 
     // the process died after all editors have been closed: not reported as crash
@@ -288,6 +298,27 @@ CrashReport::PreviousRun CrashReport::checkPreviousRun(const QString& logFile)
 QString CrashReport::editorsClosedMarker()
 {
     return cShutdownMarker;
+}
+
+void CrashReport::releaseLock()
+{
+    QLockFile* lock = sessionLock();
+    if (!lock)
+        return;
+    sessionLock() = nullptr;
+    const QString lockPath = lock->fileName();
+    lock->unlock();
+    if (!QFile::exists(lockPath)) {
+        qInfo().noquote() << "Studio shutdown: lock file removed";
+        return;
+    }
+    // QLockFile only warns when the file can't be deleted: try again to get the reason
+    QFile file(lockPath);
+    if (file.remove())
+        qInfo().noquote() << "Studio shutdown: lock file removed on second attempt";
+    else
+        qWarning().noquote() << "Studio shutdown: could not remove lock file"
+                             << QDir::toNativeSeparators(lockPath) << "-" << file.errorString();
 }
 
 QString CrashReport::zipSessionDumps()
