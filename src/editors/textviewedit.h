@@ -69,6 +69,7 @@ signals:
     void findClosestLstRef(const QTextCursor &cursor);
     void selectWord(int localLine, int charFrom, int charTo);
     void hideSolverOutputChanged(bool hide);
+    void lineWrappingRequested(bool wrap);
     void foldingChanged();
 
 public slots:

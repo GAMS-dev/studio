@@ -251,6 +251,7 @@
     <addaction name="menuAdvanced"/>
     <addaction name="separator"/>
     <addaction name="actionOverwrite_Mode"/>
+    <addaction name="actionLine_Wrapping"/>
     <addaction name="separator"/>
     <addaction name="menuEncoding"/>
     <addaction name="menuBlank_Operations"/>
@@ -1239,6 +1240,17 @@
    </property>
    <property name="shortcut">
     <string>Ins</string>
+   </property>
+  </action>
+  <action name="actionLine_Wrapping">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Line Wrapping</string>
+   </property>
+   <property name="toolTip">
+    <string>Wrap long lines in the current editor (the default for new editors is in the settings)</string>
    </property>
   </action>
   <action name="actionIndent">

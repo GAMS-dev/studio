@@ -377,6 +377,7 @@ private slots:
     void on_actionZoom_Out_triggered();
     void on_actionZoom_In_triggered();
     void on_actionOverwrite_Mode_toggled(bool overwriteMode);
+    void on_actionLine_Wrapping_triggered(bool wrap);
     void on_actionIndent_triggered();
     void on_actionOutdent_triggered();
     void on_actionDuplicate_Line_triggered();
@@ -474,6 +475,8 @@ private slots:
     void updateProjectList();
     void updateAllowedMenus();
     void updateEditActions();
+    QWidget *editActionWidget();
+    bool lineWrapping(QWidget *widget, bool *canWrap = nullptr) const;
     void on_cbFocusProject_currentIndexChanged(int index);
 
     void on_actionPin_Right_triggered();
@@ -614,6 +617,8 @@ private:
     bool mShutDown = false;
     QStringList mClosedTabs;
     bool mOverwriteMode = false;
+    bool mLineWrapEditor = false;       // the settings last applied to all editors
+    bool mLineWrapProcess = false;
     int mTimerID;
     QList<int> mClosedTabsIndexes;
     bool mMaximizedBeforeFullScreen;

@@ -30,6 +30,8 @@
 #include <QTextDocumentFragment>
 #include <QApplication>
 #include <QMenu>
+#include <QTextLayout>
+#include <QPainter>
 
 using namespace std::chrono_literals;
 
@@ -516,6 +518,31 @@ void AbstractEdit::scrollSynchronize(int dx, int dy)
 {
     horizontalScrollBar()->setValue(horizontalScrollBar()->value() + dx);
     verticalScrollBar()->setValue(verticalScrollBar()->value() + dy);
+}
+
+void AbstractEdit::paintEvent(QPaintEvent *e)
+{
+    QPlainTextEdit::paintEvent(e);
+    if (lineWrapMode() != QPlainTextEdit::NoWrap)
+        paintWrapMarkers(e);
+}
+
+void AbstractEdit::paintWrapMarkers(QPaintEvent *e)
+{
+    // with wrapped lines a 1px line at the left border marks the continued rows of a line
+    QPainter painter(viewport());
+    const QColor color = Theme::mixColor(Theme::Edit_linenrAreaBg, Theme::Edit_linenrAreaFg, .15);
+    const QPointF offset = contentOffset();
+    for (QTextBlock block = firstVisibleBlock(); block.isValid(); block = block.next()) {
+        const QRectF rect = blockBoundingGeometry(block).translated(offset);
+        if (rect.top() > e->rect().bottom()) break;
+        QTextLayout *layout = block.layout();
+        if (!block.isVisible() || !layout || layout->lineCount() < 2 || rect.bottom() < e->rect().top()) continue;
+        const QTextLine second = layout->lineAt(1);
+        const QTextLine last = layout->lineAt(layout->lineCount() - 1);
+        const qreal top = rect.top() + second.y();
+        painter.fillRect(QRectF(0.0, top, 2.0, rect.top() + last.y() + last.height() - top), color);
+    }
 }
 
 QStringList AbstractEdit::getEnabledContextActions()

@@ -25,8 +25,10 @@
 #include "theme.h"
 #include "logger.h"
 #include <QMenu>
+#include <QPainter>
 #include <QMessageBox>
 #include <QScrollBar>
+#include <QTextLayout>
 #include <QGuiApplication>
 
 namespace gams {
@@ -88,9 +90,11 @@ qreal TextViewEdit::charWidth() const
 
 qreal TextViewEdit::lineHeight() const
 {
-    // all blocks have the same height without wrapping
+    // all rows have the same height, a wrapped block has several rows
     QTextBlock block = document()->firstBlock();
     qreal height = block.isValid() ? blockBoundingRect(block).height() : 0.0;
+    if (height > 0.0 && block.layout() && block.layout()->lineCount() > 1)
+        height /= block.layout()->lineCount();
     return qMax(1.0, height > 0.0 ? height : QFontMetricsF(font()).lineSpacing());
 }
 
@@ -179,6 +183,13 @@ void TextViewEdit::scrollStep()
         emit scrollColumns(mHScrollDelta > 0 ? columns : -columns);
         emit topLineMoved(); // rebuilds the document if not done by scrollColumns (e.g. when only scrolled vertically)
         QPoint pos(qBound(0, mDragPos.x(), viewport()->width() - 1), qBound(mTopShift, mDragPos.y(), viewport()->height() - 1));
+        QTextCursor cursor = cursorForPosition(pos);
+        mMapper.setPosRelative(cursor.blockNumber(), mColumnOffset + cursor.positionInBlock(), QTextCursor::KeepAnchor);
+        emit updatePosAndAnchor();
+    } else if (lineWrapMode() != QPlainTextEdit::NoWrap) {
+        // the document reaches beyond the view: extend the selection to the visible edge
+        emit topLineMoved();
+        QPoint pos(qBound(0, mDragPos.x(), viewport()->width() - 1), mScrollDelta > 0 ? viewport()->height() - 1 : mTopShift);
         QTextCursor cursor = cursorForPosition(pos);
         mMapper.setPosRelative(cursor.blockNumber(), mColumnOffset + cursor.positionInBlock(), QTextCursor::KeepAnchor);
         emit updatePosAndAnchor();
@@ -310,6 +321,12 @@ void TextViewEdit::contextMenuEvent(QContextMenuEvent *e)
         });
         menu->addAction(&foldAct);
     }
+    // only this view, the settings hold the default for new views
+    QAction wrapAct("Line Wrapping", this);
+    wrapAct.setCheckable(true);
+    wrapAct.setChecked(lineWrapMode() != QPlainTextEdit::NoWrap);
+    connect(&wrapAct, &QAction::toggled, this, &TextViewEdit::lineWrappingRequested);
+    menu->addAction(&wrapAct);
 
     menu->exec(e->globalPos());
     delete menu;

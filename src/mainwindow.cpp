@@ -567,11 +567,34 @@ void MainWindow::updateAllowedMenus()
     ui->actionCopy_Project->setToolTip(isSmallProject ? "Export Project" :"Copy Project");
 }
 
-void MainWindow::updateEditActions()
+QWidget *MainWindow::editActionWidget()
 {
+    // the widget the actions of the Edit menu apply to
     QWidget *wid = focusWidget();
     if ((!ViewHelper::toTextView(wid) && wid != mSyslog) || (!wid && mRecent.editor()))
         wid = mRecent.editor();
+    return wid;
+}
+
+bool MainWindow::lineWrapping(QWidget *widget, bool *canWrap) const
+{
+    // the line wrapping of the editor or text view, the Edit menu switches only this one
+    if (canWrap) *canWrap = widget && widget != mSyslog; // the system log always wraps its lines
+    if (widget && widget == mSyslog) return true;
+    if (TextView *tv = ViewHelper::toTextView(widget))
+        return tv->edit()->lineWrapMode() != QPlainTextEdit::NoWrap;
+    if (AbstractEdit *edit = ViewHelper::toAbstractEdit(widget))
+        return edit->lineWrapMode() != QPlainTextEdit::NoWrap;
+    if (canWrap) *canWrap = false;
+    return false;
+}
+
+void MainWindow::updateEditActions()
+{
+    QWidget *wid = editActionWidget();
+    bool canWrap = false;
+    ui->actionLine_Wrapping->setChecked(lineWrapping(wid, &canWrap));
+    ui->actionLine_Wrapping->setEnabled(canWrap);
     QStringList enabledActions;
     if (AbstractEdit *edit = ViewHelper::toAbstractEdit(wid))
         enabledActions = edit->getEnabledContextActions();
@@ -729,6 +752,8 @@ void MainWindow::initSettingsDialog()
     });
     DEB() << "settings initialized";
     connect(mSettingsDialog, &SettingsDialog::editorFontChanged, this, &MainWindow::updateFonts);
+    mLineWrapEditor = Settings::settings()->toBool(skEdLineWrapEditor);
+    mLineWrapProcess = Settings::settings()->toBool(skEdLineWrapProcess);
     connect(mSettingsDialog, &SettingsDialog::editorLineWrappingChanged, this, &MainWindow::updateEditorLineWrapping);
     connect(mSettingsDialog, &SettingsDialog::editorTabSizeChanged, this, &MainWindow::updateTabSize);
     connect(mSettingsDialog, &SettingsDialog::reactivateEngineDialog, this, [this]() {
@@ -6588,22 +6613,31 @@ void MainWindow::updateFonts(qreal fontSize, const QString &fontFamily)
 
 void MainWindow::updateEditorLineWrapping()
 {
+    // A changed setting switches all open editors (and is the default for new ones). As this is called on any close
+    // of the settings dialog, unchanged settings keep the state of single editors (switched by the Edit menu or the
+    // context menu).
     Settings *settings = Settings::settings();
-    QPlainTextEdit::LineWrapMode wrapModeEditor = settings->toBool(skEdLineWrapEditor) ? QPlainTextEdit::WidgetWidth
-                                                                                       : QPlainTextEdit::NoWrap;
-    QPlainTextEdit::LineWrapMode wrapModeProcess = settings->toBool(skEdLineWrapProcess) ? QPlainTextEdit::WidgetWidth
-                                                                                         : QPlainTextEdit::NoWrap;
+    const bool wrapEditor = settings->toBool(skEdLineWrapEditor);
+    const bool wrapProcess = settings->toBool(skEdLineWrapProcess);
+    const bool editorChanged = wrapEditor != mLineWrapEditor;
+    const bool processChanged = wrapProcess != mLineWrapProcess;
+    mLineWrapEditor = wrapEditor;
+    mLineWrapProcess = wrapProcess;
+    QPlainTextEdit::LineWrapMode wrapModeEditor = wrapEditor ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap;
+    QPlainTextEdit::LineWrapMode wrapModeProcess = wrapProcess ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap;
     QWidgetList editList = mFileMetaRepo.editors();
     for (int i = 0; i < editList.size(); i++) {
         if (AbstractEdit* ed = ViewHelper::toAbstractEdit(editList.at(i))) {
             emit ed->blockCountChanged(0); // force redraw for line number area
-            ed->setLineWrapMode(ViewHelper::editorType(ed) == EditorType::syslog ? wrapModeProcess
-                                                                                 : wrapModeEditor);
+            // the system log always wraps its lines
+            if (editorChanged && ViewHelper::editorType(ed) != EditorType::syslog)
+                ed->setLineWrapMode(wrapModeEditor);
         }
         if (TextView* tv = ViewHelper::toTextView(editList.at(i))) {
             emit tv->blockCountChanged(); // force redraw for line number area
-            tv->setLineWrapMode(ViewHelper::editorType(tv) == EditorType::log ? wrapModeProcess
-                                                                              : wrapModeEditor);
+            bool isProcess = ViewHelper::editorType(tv) == EditorType::log;
+            if (isProcess ? processChanged : editorChanged)
+                tv->setLineWrapMode(isProcess ? wrapModeProcess : wrapModeEditor);
         }
     }
 }
@@ -7005,6 +7039,18 @@ void MainWindow::on_actionSet_to_Lowercase_triggered()
         else
             convertLowerUpper(false);
     }
+}
+
+void MainWindow::on_actionLine_Wrapping_triggered(bool wrap)
+{
+    // only the current editor, the settings hold the default for new editors
+    QWidget *wid = editActionWidget();
+    if (!wid || wid == mSyslog) return;
+    QPlainTextEdit::LineWrapMode mode = wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap;
+    if (TextView *tv = ViewHelper::toTextView(wid))
+        tv->setLineWrapMode(mode);
+    else if (AbstractEdit *edit = ViewHelper::toAbstractEdit(wid))
+        edit->setLineWrapMode(mode);
 }
 
 void MainWindow::on_actionOverwrite_Mode_toggled(bool overwriteMode)

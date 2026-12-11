@@ -142,6 +142,13 @@ private:
     void scrollHPixels(qreal dx);
     void applyInnerHScroll();
     void scrollVPixels(qreal dy);
+    void scrollVPixelsWrapped(qreal dy);
+    void moveTopLines(int lines);
+    QList<qreal> docLineHeights() const;
+    qreal visibleHeight() const;
+    qreal maxTopShift() const;
+    void ensureCursorRowVisible();
+    bool moveCursorByRow(bool up, QTextCursor::MoveMode mode);
     void applyInnerVScroll();
     int toDocColumn(int column, const QTextBlock &block) const;
 
@@ -160,6 +167,8 @@ private:
     int mSubLineTop = 0;                    // the visible top line mSubLine belongs to
     QList<int> mLineLengths;                // full length of the lines in the document
     int mWheelAxis = 0;                     // Qt::Orientation locked for the current touchpad gesture, 0 if none
+    bool mWrapLines = false;                // wrapped lines: no horizontal scrolling, mSubLine may span several rows
+    bool mWrapScrolling = false;            // the scrollbar is moved by scrollVPixelsWrapped
 
     AbstractTextMapper *mMapper = nullptr;
     TextViewEdit *mEdit;

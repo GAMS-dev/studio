@@ -1428,6 +1428,8 @@ QWidget* FileMeta::createEdit(QWidget *parent, PExProjectNode *project, const QF
         EditorType type = kind() == FileKind::TxtRO ? EditorType::txtRo : EditorType::lxiLstChild;
         TextView* tView = ViewHelper::initEditorType(new TextView(TextView::FileText, parent), type);
         tView->setDebugMode(mFileRepo->debugMode());
+        tView->setLineWrapMode(Settings::settings()->toBool(skEdLineWrapEditor) ? QPlainTextEdit::WidgetWidth
+                                                                                : QPlainTextEdit::NoWrap);
         res = tView;
         tView->loadFile(location(), mEncoding, true);
         if (kind() == FileKind::Lst)

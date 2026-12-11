@@ -104,6 +104,9 @@ TextView::TextView(TextKind kind, QWidget *parent) : QAbstractScrollArea(parent)
     connect(mEdit, &TextViewEdit::jumpToHRef, this, &TextView::jumpToHRef);
     connect(mEdit, &TextViewEdit::hideSolverOutputChanged, this, &TextView::setHideSolverOutput);
     connect(mEdit, &TextViewEdit::foldingChanged, this, &TextView::refreshFolding);
+    connect(mEdit, &TextViewEdit::lineWrappingRequested, this, [this](bool wrap) {
+        setLineWrapMode(wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    });
     connect(mEdit, &TextViewEdit::topLineMoved, this, &TextView::updateView);
     connect(mEdit, &TextViewEdit::selectWord, this, &TextView::selectWord);
     connect(mEdit->horizontalScrollBar(), &QScrollBar::rangeChanged, this, &TextView::applyInnerHScroll);
@@ -223,7 +226,8 @@ bool TextView::jumpTo(int lineNr, int charNr, int length, bool focus)
     if (length > 0) mMapper->setPosRelative(relLine, charNr, QTextCursor::MoveAnchor);
     mMapper->setPosRelative(relLine, charNr + length, (length > 0 ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor));
     updatePosAndAnchor();
-    ensureCursorColumnVisible();
+    if (mWrapLines) ensureCursorRowVisible();
+    else ensureCursorColumnVisible();
     emit selectionChanged();
     if (focus) mEdit->setFocus();
     return true;
@@ -297,9 +301,20 @@ AbstractEdit *TextView::edit()
 
 void TextView::setLineWrapMode(QPlainTextEdit::LineWrapMode mode)
 {
-    if (mode == QPlainTextEdit::WidgetWidth)
-        DEB() << "Line wrapping is currently unsupported.";
-    mEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
+    bool wrap = mode != QPlainTextEdit::NoWrap;
+    if (wrap == mWrapLines) return;
+    mWrapLines = wrap;
+    mEdit->setLineWrapMode(wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    // wrapped lines are never cut: no horizontal scrolling
+    setHorizontalScrollBarPolicy(wrap ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAlwaysOn);
+    mSubPixel = 0.0;
+    mSubLine = 0.0;
+    horizontalScrollBar()->setValue(0);
+    mColumnOffset = 0;
+    mCurrentVisibleTopLine = -1; // rebuild the document
+    if (!mInit) updateMargins();
+    recalcVisibleLines();
+    topLineMoved();
 }
 
 void TextView::setFindTerm(const QRegularExpression &rex, QTextDocument::FindFlags options)
@@ -405,11 +420,36 @@ void TextView::setSearchSelectionActive(bool active)
 void TextView::outerScrollAction(int action)
 {
     if (mDocChanging) return;
+    if (mWrapLines && !mWrapScrolling) {
+        // with wrapped lines the steps are rows, the end may be beyond the last top line
+        qreal page = qMax(mEdit->lineHeight(), visibleHeight() - mEdit->lineHeight());
+        switch (action) {
+        case QScrollBar::SliderSingleStepAdd: scrollVPixels(mEdit->lineHeight()); return;
+        case QScrollBar::SliderSingleStepSub: scrollVPixels(-mEdit->lineHeight()); return;
+        case QScrollBar::SliderPageStepAdd: scrollVPixels(page); return;
+        case QScrollBar::SliderPageStepSub: scrollVPixels(-page); return;
+        case QScrollBar::SliderToMaximum:
+        case QScrollBar::SliderMove:
+            if (verticalScrollBar()->maximum() && (action == QScrollBar::SliderToMaximum
+                                                   || verticalScrollBar()->sliderPosition() >= verticalScrollBar()->maximum())) {
+                mMapper->setVisibleTopLine(verticalScrollBar()->maximum());
+                topLineMoved();
+                mSubLineTop = mMapper->visibleTopLine();
+                mSubLine = maxTopShift();
+                applyInnerVScroll();
+                return;
+            }
+            break;
+        default: break;
+        }
+    }
     switch (action) {
     case QScrollBar::SliderSingleStepAdd: mMapper->moveVisibleTopLine(1); break;
     case QScrollBar::SliderSingleStepSub: mMapper->moveVisibleTopLine(-1); break;
     case QScrollBar::SliderPageStepAdd: mMapper->moveVisibleTopLine(mMapper->visibleLineCount()-1); break;
     case QScrollBar::SliderPageStepSub: mMapper->moveVisibleTopLine(-mMapper->visibleLineCount()+1); break;
+    case QScrollBar::SliderToMinimum: mMapper->setVisibleTopLine(0); break;
+    case QScrollBar::SliderToMaximum: mMapper->setVisibleTopLine(1.0); break;
     case QScrollBar::SliderMove: {
         int lineNr = verticalScrollBar()->sliderPosition();
         if (mMapper->knownLineNrs() >= lineNr)
@@ -450,6 +490,10 @@ void TextView::scrollHPixels(qreal dx)
 
 void TextView::scrollVPixels(qreal dy)
 {
+    if (mWrapLines) {
+        scrollVPixelsWrapped(dy);
+        return;
+    }
     if (mSubLineTop != mMapper->visibleTopLine()) mSubLine = 0.0; // scrolled otherwise, e.g. by keys or scrollbar
     // The line count may be an estimate, so the end is left to the mapper
     int top = qAbs(mMapper->visibleTopLine());
@@ -479,9 +523,128 @@ void TextView::scrollVPixels(qreal dy)
     applyInnerVScroll();
 }
 
+void TextView::moveTopLines(int lines)
+{
+    // in debug mode the MemoryMapper counts two document blocks per line
+    mMapper->moveVisibleTopLine(mMapper->debugMode() ? lines * 2 : lines);
+}
+
+QList<qreal> TextView::docLineHeights() const
+{
+    // heights of the lines in the document, a line may be wrapped into several rows
+    QList<qreal> res;
+    QAbstractTextDocumentLayout *layout = mEdit->document()->documentLayout();
+    const int blocksPerLine = mMapper->debugMode() ? 2 : 1;
+    int i = 0;
+    qreal height = 0.0;
+    for (QTextBlock block = mEdit->document()->firstBlock(); block.isValid(); block = block.next()) {
+        height += layout->blockBoundingRect(block).height();
+        if (++i % blocksPerLine == 0) {
+            res << height;
+            height = 0.0;
+        }
+    }
+    if (i % blocksPerLine) res << height;
+    return res;
+}
+
+qreal TextView::visibleHeight() const
+{
+    // the viewport of the inner edit starts mTopShift pixels above the visible area
+    return mEdit->viewport()->height() - mEdit->viewportTopShift();
+}
+
+qreal TextView::maxTopShift() const
+{
+    // the shift that shows the end of the document at the bottom
+    qreal height = 2 * mEdit->document()->documentMargin();
+    for (qreal lineHeight : docLineHeights())
+        height += lineHeight;
+    return qMax(0.0, height - visibleHeight());
+}
+
+void TextView::scrollVPixelsWrapped(qreal dy)
+{
+    // The top line stays the first line in the document, mSubLine scrolls into its rows. Only the last top line
+    // shifts beyond itself to show the end of the text.
+    if (mSubLineTop != mMapper->visibleTopLine()) mSubLine = 0.0; // scrolled otherwise, e.g. by keys or scrollbar
+    const int topBefore = qAbs(mMapper->visibleTopLine());
+    mSubLine += dy;
+    while (mSubLine > 0.0) {
+        const QList<qreal> heights = docLineHeights();
+        int lines = 0;
+        qreal passed = 0.0;
+        while (lines < heights.size() - 1 && passed + heights.at(lines) <= mSubLine)
+            passed += heights.at(lines++);
+        if (!lines) break;
+        const int before = qAbs(mMapper->visibleTopLine());
+        moveTopLines(lines);
+        const int moved = qAbs(mMapper->visibleTopLine()) - before;
+        if (moved <= 0) break;
+        for (int i = 0; i < moved && i < heights.size(); ++i)
+            mSubLine -= heights.at(i);
+        topLineMoved();
+        if (moved < lines) break; // reached the last top line
+    }
+    while (mSubLine < 0.0) {
+        const int before = qAbs(mMapper->visibleTopLine());
+        moveTopLines(-1);
+        if (qAbs(mMapper->visibleTopLine()) == before) {
+            mSubLine = 0.0;
+            break;
+        }
+        topLineMoved();
+        mSubLine += docLineHeights().value(0, mEdit->lineHeight());
+    }
+    mSubLine = qBound(0.0, mSubLine, maxTopShift());
+
+    QScrollBar *bar = verticalScrollBar();
+    if (qAbs(mMapper->visibleTopLine()) != topBefore && bar->maximum()) {
+        mWrapScrolling = true;
+        bar->setSliderPosition(qAbs(mMapper->visibleTopLine())); // triggers outerScrollAction -> topLineMoved
+        bar->setValue(bar->sliderPosition());
+        mWrapScrolling = false;
+    }
+    if (mStayAtTail)
+        *mStayAtTail = mMapper->atTail() && mSubLine >= maxTopShift() - 1.0;
+    mSubLineTop = mMapper->visibleTopLine();
+    applyInnerVScroll();
+}
+
+void TextView::ensureCursorRowVisible()
+{
+    if (!mWrapLines || mDocChanging) return;
+    QPoint pos = mMapper->position(true);
+    if (pos.y() < 0) return;
+    // viewport coordinates of the inner edit, the visible area starts at its top shift
+    const QRect rect = mEdit->cursorRect();
+    const int top = mEdit->viewportTopShift();
+    const int bottom = mEdit->viewport()->height();
+    if (rect.bottom() >= bottom)
+        scrollVPixels(rect.bottom() + 1 - bottom);
+    else if (rect.top() < top)
+        scrollVPixels(rect.top() - top);
+}
+
+bool TextView::moveCursorByRow(bool up, QTextCursor::MoveMode mode)
+{
+    // moves the cursor to the previous or next row of a wrapped line, false at the start or end of the document
+    if (mMapper->debugMode()) return false;
+    QTextCursor cursor = mEdit->textCursor();
+    const int before = cursor.position();
+    cursor.clearSelection();
+    if (!cursor.movePosition(up ? QTextCursor::Up : QTextCursor::Down) || cursor.position() == before)
+        return false;
+    mMapper->setPosRelative(cursor.blockNumber(), mDocColumn + cursor.positionInBlock(), mode);
+    updatePosAndAnchor();
+    return true;
+}
+
 void TextView::applyInnerVScroll()
 {
-    // moves the viewport of the inner edit up by the partial top line
+    // moves the viewport of the inner edit up by the partial top line, the inner edit itself never scrolls
+    if (mEdit->verticalScrollBar()->value())
+        mEdit->verticalScrollBar()->setValue(0);
     bool valid = mSubLineTop == mMapper->visibleTopLine();
     mEdit->setTopShift(valid ? qRound(mSubLine) : 0);
 }
@@ -595,10 +758,18 @@ void TextView::jumpToEnd()
         mMapper->setVisibleTopLine(1.0);
     }
     if (verticalScrollBar()->maximum() && verticalScrollBar()->sliderPosition() != qAbs(mMapper->visibleTopLine())) {
+        mWrapScrolling = true;
         verticalScrollBar()->setSliderPosition(qAbs(mMapper->visibleTopLine()));
         verticalScrollBar()->setValue(verticalScrollBar()->sliderPosition());
+        mWrapScrolling = false;
     } else {
         topLineMoved();
+    }
+    if (mWrapLines) {
+        // the last lines may be wrapped into more rows than fit below the top line
+        mSubLineTop = mMapper->visibleTopLine();
+        mSubLine = maxTopShift();
+        applyInnerVScroll();
     }
 }
 
@@ -703,7 +874,9 @@ void TextView::editKeyPressEvent(QKeyEvent *event)
         case Qt::Key_Up:
             if (!cursorIsValid)
                 mMapper->moveVisibleTopLine(-1);
-            else {
+            else if (mWrapLines && moveCursorByRow(true, mode)) {
+                break;
+            } else {
                 QPoint p = mMapper->position(true);
                 mMapper->setPosRelative(p.y()-1, -2, mode);
                 if (mMapper->visibleTopLine() > 0 && p.y() < 2)
@@ -714,7 +887,9 @@ void TextView::editKeyPressEvent(QKeyEvent *event)
         case Qt::Key_Down:
             if (!cursorIsValid)
                 mMapper->moveVisibleTopLine(1);
-            else {
+            else if (mWrapLines && moveCursorByRow(false, mode)) {
+                break;
+            } else {
                 mMapper->setPosRelative(pos.y()+1, -2, mode);
                 if (pos.y() > mMapper->visibleLineCount()-2)
                     mMapper->moveVisibleTopLine(1);
@@ -746,8 +921,14 @@ void TextView::editKeyPressEvent(QKeyEvent *event)
                 }
             }
             break;
-        case Qt::Key_PageUp: mMapper->moveVisibleTopLine(-mMapper->visibleLineCount()+1); break;
-        case Qt::Key_PageDown: mMapper->moveVisibleTopLine(mMapper->visibleLineCount()-1); break;
+        case Qt::Key_PageUp:
+            if (mWrapLines) scrollVPixels(-qMax(mEdit->lineHeight(), visibleHeight() - mEdit->lineHeight()));
+            else mMapper->moveVisibleTopLine(-mMapper->visibleLineCount()+1);
+            break;
+        case Qt::Key_PageDown:
+            if (mWrapLines) scrollVPixels(qMax(mEdit->lineHeight(), visibleHeight() - mEdit->lineHeight()));
+            else mMapper->moveVisibleTopLine(mMapper->visibleLineCount()-1);
+            break;
         default:
             event->ignore();
             break;
@@ -756,8 +937,10 @@ void TextView::editKeyPressEvent(QKeyEvent *event)
     if (mStayAtTail) *mStayAtTail = mMapper->atTail();
     emit selectionChanged();
     updateView();
-    if (mMapper->position() != absPosBefore)
-        ensureCursorColumnVisible();
+    if (mMapper->position() != absPosBefore) {
+        if (mWrapLines) ensureCursorRowVisible();
+        else ensureCursorColumnVisible();
+    }
 }
 
 void TextView::init()
@@ -770,7 +953,7 @@ void TextView::init()
 void TextView::updateMargins()
 {
     int right = verticalScrollBar()->isVisible() ? verticalScrollBar()->width() : 0;
-    int bottom = horizontalScrollBar()->isVisible() ? horizontalScrollBar()->height() : 0;
+    int bottom = !mWrapLines && horizontalScrollBar()->isVisible() ? horizontalScrollBar()->height() : 0;
     QMargins margins(0, 0, right, bottom);
     if (layout()->contentsMargins() != margins)
         layout()->setContentsMargins(margins);
@@ -803,8 +986,8 @@ void TextView::adjustSearchSelection()
         toDocEnd = true;
     }
 
-    QTextBlock fromBlock = mEdit->document()->findBlockByLineNumber(from.y());
-    QTextBlock toBlock = mEdit->document()->findBlockByLineNumber(to.y());
+    QTextBlock fromBlock = mEdit->document()->findBlockByNumber(from.y());
+    QTextBlock toBlock = mEdit->document()->findBlockByNumber(to.y());
     QTextCursor cur(mEdit->document());
     cur.setPosition(fromBlock.position() + toDocColumn(from.x(), fromBlock));
     cur.setPosition(toBlock.position() + (toDocEnd ? qMax(0, toBlock.length()-1) : toDocColumn(to.x(), toBlock)),
@@ -819,15 +1002,15 @@ void TextView::updateHScrollZone(int maxLineLength)
     bar->blockSignals(true);
     bar->setPageStep(columns);
     bar->setSingleStep(1);
-    // +1 to have room for the cursor behind the last character
-    bar->setMaximum(qMax(0, maxLineLength + 1 - columns));
+    // +1 to have room for the cursor behind the last character, wrapped lines need no scrolling
+    bar->setMaximum(mWrapLines ? 0 : qMax(0, maxLineLength + 1 - columns));
     bar->blockSignals(false);
     mColumnOffset = bar->value();
 }
 
 bool TextView::ensureCursorColumnVisible()
 {
-    if (mDocChanging) return false;
+    if (mDocChanging || mWrapLines) return false;
     QPoint pos = mMapper->position(true);
     if (pos.y() < 0) return false;
     int columns = mEdit->columnCount();
@@ -892,7 +1075,7 @@ void TextView::topLineMoved()
             mCurrentColumnCount = columnCount;
             mLineLengths = lineLengths;
             mEdit->setColumnOffset(mDocColumn);
-            if (maxLineLength > columnCount || mDocColumn > 0) {
+            if (!mWrapLines && (maxLineLength > columnCount || mDocColumn > 0)) {
                 mEdit->setPlainText(EditorHelper::cutLines(lines, mDocColumn, columnCount));
             } else {
                 mEdit->setPlainText(dat);
@@ -1029,6 +1212,8 @@ void TextView::updatePosAndAnchor(bool toWordStart)
     mEdit->setTextCursor(cursor);
     connect(mEdit, &TextViewEdit::updatePosAndAnchor, this, &TextView::updatePosAndAnchor);
     // setTextCursor may have scrolled the inner edit to show the cursor
+    if (mEdit->verticalScrollBar()->value())
+        mEdit->verticalScrollBar()->setValue(0);
     applyInnerHScroll();
     if (!mMapper->hasSelection()) {
         mCurrentWord = mEdit->wordUnderCursor();

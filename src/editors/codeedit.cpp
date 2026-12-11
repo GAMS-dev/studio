@@ -1510,7 +1510,15 @@ void CodeEdit::contextMenuEvent(QContextMenuEvent* e)
             int foldRes = foldState(textCursor().blockNumber(), folded);
             act->setEnabled(foldRes % 3 > 0);
         } else act->setEnabled(false);
+        menu->addSeparator();
     }
+    // only this editor, the settings hold the default for new editors
+    QAction *wrapAct = menu->addAction("Line Wrapping");
+    wrapAct->setCheckable(true);
+    wrapAct->setChecked(lineWrapMode() != QPlainTextEdit::NoWrap);
+    connect(wrapAct, &QAction::toggled, this, [this](bool wrap) {
+        setLineWrapMode(wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    });
 
     menu->exec(e->globalPos());
     delete menu;

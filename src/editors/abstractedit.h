@@ -114,6 +114,8 @@ protected:
     bool isToolTipValid(const QString &text, const QPoint &pos);
     QMimeData* createMimeDataFromSelection() const override;
     bool event(QEvent *event) override;
+    void paintEvent(QPaintEvent *e) override;
+    void paintWrapMarkers(QPaintEvent *e);
     void keyPressEvent(QKeyEvent *e) override;
     void keyReleaseEvent(QKeyEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;

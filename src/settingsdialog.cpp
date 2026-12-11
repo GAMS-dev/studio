@@ -137,8 +137,6 @@ SettingsDialog::SettingsDialog(MainWindow *parent)
     ui->edAutoReloadTypes->setToolTip(tip);
     ui->cb_EnableLog->setToolTip("Logfile location: " + CommonPaths::studioDocumentsDir() + "/studio.log");
 
-    // TODO(JM) Disabled until feature #1145 is implemented
-    ui->cb_linewrap_process->setVisible(false);
 
 
     connect(this, &SettingsDialog::finished, this, []() {
