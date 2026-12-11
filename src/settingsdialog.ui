@@ -839,66 +839,6 @@
              </widget>
             </item>
             <item>
-             <spacer name="cb_gdxChartTypeLowDim_spacer">
-              <property name="orientation">
-               <enum>Qt::Orientation::Horizontal</enum>
-              </property>
-              <property name="sizeType">
-               <enum>QSizePolicy::Policy::Fixed</enum>
-              </property>
-              <property name="sizeHint" stdset="0">
-               <size>
-                <width>16</width>
-                <height>20</height>
-               </size>
-              </property>
-             </spacer>
-            </item>
-            <item>
-             <widget class="QLabel" name="la_gdxChartTypeLowDim">
-              <property name="text">
-               <string>Chart (1-2 dim):</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QComboBox" name="cb_gdxChartTypeLowDim">
-              <property name="toolTip">
-               <string>Chart type shown first when opening a chart; the last type chosen in a chart window is stored here</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <spacer name="cb_gdxChartTypeHighDim_spacer">
-              <property name="orientation">
-               <enum>Qt::Orientation::Horizontal</enum>
-              </property>
-              <property name="sizeType">
-               <enum>QSizePolicy::Policy::Fixed</enum>
-              </property>
-              <property name="sizeHint" stdset="0">
-               <size>
-                <width>16</width>
-                <height>20</height>
-               </size>
-              </property>
-             </spacer>
-            </item>
-            <item>
-             <widget class="QLabel" name="la_gdxChartTypeHighDim">
-              <property name="text">
-               <string>Chart (3+ dim):</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QComboBox" name="cb_gdxChartTypeHighDim">
-              <property name="toolTip">
-               <string>Chart type shown first when opening a chart; the last type chosen in a chart window is stored here</string>
-              </property>
-             </widget>
-            </item>
-            <item>
              <spacer name="horizontalSpacer_7">
               <property name="orientation">
                <enum>Qt::Orientation::Horizontal</enum>
@@ -1042,6 +982,82 @@
              </widget>
             </item>
            </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="gb_gdxCharts">
+         <property name="title">
+          <string>Charts</string>
+         </property>
+         <layout class="QGridLayout" name="gl_gdxCharts">
+          <item row="0" column="0">
+            <widget class="QLabel" name="la_gdxChartTypeLowDim">
+             <property name="text">
+              <string>Type for 1-2 dimensions:</string>
+             </property>
+            </widget>
+          </item>
+          <item row="0" column="1">
+            <widget class="QComboBox" name="cb_gdxChartTypeLowDim">
+             <property name="toolTip">
+              <string>Chart type shown first when opening a chart; the last type chosen in a chart window is stored here</string>
+             </property>
+            </widget>
+          </item>
+          <item row="0" column="2">
+            <spacer name="sp_gdxChartFloating">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeType">
+              <enum>QSizePolicy::Policy::Fixed</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>16</width>
+               <height>20</height>
+              </size>
+             </property>
+            </spacer>
+          </item>
+          <item row="0" column="3">
+            <widget class="QCheckBox" name="cb_gdxChartFloating">
+             <property name="toolTip">
+              <string>Open charts as floating windows instead of docking them to the right area of the main window</string>
+             </property>
+             <property name="text">
+              <string>Floating Charts</string>
+             </property>
+            </widget>
+          </item>
+          <item row="0" column="4">
+            <spacer name="sp_gdxChartsStretch">
+             <property name="orientation">
+              <enum>Qt::Orientation::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>40</width>
+               <height>20</height>
+              </size>
+             </property>
+            </spacer>
+          </item>
+          <item row="1" column="0">
+            <widget class="QLabel" name="la_gdxChartTypeHighDim">
+             <property name="text">
+              <string>Type for 3+ dimensions:</string>
+             </property>
+            </widget>
+          </item>
+          <item row="1" column="1">
+            <widget class="QComboBox" name="cb_gdxChartTypeHighDim">
+             <property name="toolTip">
+              <string>Chart type shown first when opening a chart; the last type chosen in a chart window is stored here</string>
+             </property>
+            </widget>
           </item>
          </layout>
         </widget>

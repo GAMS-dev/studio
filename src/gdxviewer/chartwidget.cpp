@@ -224,6 +224,10 @@ void ChartWidget::setMessage(const QString &message)
 
 void ChartWidget::resetView()
 {
+    mValueLo = 0.0;
+    mValueHi = 1.0;
+    mCategoryLo = 0.0;
+    mCategoryHi = 1.0;
     mYaw = DefaultYaw;
     mPitch = DefaultPitch;
     mZoom = 1.0;
@@ -258,6 +262,7 @@ void ChartWidget::paintEvent(QPaintEvent *event)
     mHitSegments.clear();
     mLegendEntries.clear();
     mColorBar = QRect();
+    mPlot = QRect();
     mHighlightActive = false;
     for (const QString &label : legendLabels()) {
         if (mHighlighted.contains(label)) {
@@ -348,20 +353,28 @@ void ChartWidget::paintLegend(QPainter &painter, const QRect &rect, const QStrin
             break;
         }
         const QString &label = labels.at(i);
+        const bool hidden = isHidden(label);
         QColor swatchColor = colorFor(i, label);
         if (isDimmed(label))
             swatchColor.setAlphaF(0.3f);
         const QRect swatch(rect.left() + Margin, y + 2, sw, sw);
-        painter.fillRect(swatch, swatchColor);
+        if (hidden) {   // only the outline of the color
+            painter.setPen(swatchColor);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(swatch.adjusted(0, 0, -1, -1));
+        } else {
+            painter.fillRect(swatch, swatchColor);
+        }
         mLegendEntries << LegendEntry{QRect(rect.left() + Margin, y, sw + 4 + textWidth, fm.height()),
                                       swatch.adjusted(-2, -2, 2, 2), label, i};
         painter.save();
-        if (isHighlighted(label)) {
-            QFont bold = painter.font();
-            bold.setBold(true);
-            painter.setFont(bold);
+        if (isHighlighted(label) || hidden) {
+            QFont font = painter.font();
+            font.setBold(!hidden);
+            font.setStrikeOut(hidden);
+            painter.setFont(font);
         }
-        painter.setPen(isDimmed(label) ? palette().color(QPalette::PlaceholderText) : textColor);
+        painter.setPen(isDimmed(label) || hidden ? palette().color(QPalette::PlaceholderText) : textColor);
         painter.drawText(QRect(rect.left() + Margin + sw + 4, y, textWidth, fm.height()),
                          Qt::AlignLeft | Qt::AlignVCenter,
                          QFontMetrics(painter.font()).elidedText(label, Qt::ElideRight, textWidth));
@@ -370,12 +383,14 @@ void ChartWidget::paintLegend(QPainter &painter, const QRect &rect, const QStrin
     }
 }
 
-bool ChartWidget::valueRange(double &min, double &max) const
+bool ChartWidget::valueRange(double &min, double &max, bool skipHidden) const
 {
     min = std::numeric_limits<double>::max();
     max = std::numeric_limits<double>::lowest();
-    for (const QList<double> &values : mData.values) {
-        for (double v : values) {
+    for (int s = 0; s < mData.values.size(); ++s) {
+        if (skipHidden && isHidden(mData.series.value(s)))
+            continue;
+        for (double v : mData.values.at(s)) {
             if (std::isnan(v))
                 continue;
             min = qMin(min, v);
@@ -394,7 +409,7 @@ bool ChartWidget::stackedRange(double &min, double &max) const
         double pos = 0.0, neg = 0.0;
         for (int s = 0; s < mData.series.size(); ++s) {
             double v = mData.values[s][c];
-            if (std::isnan(v))
+            if (std::isnan(v) || isHidden(mData.series.at(s)))
                 continue;
             (v >= 0 ? pos : neg) += v;
             any = true;
@@ -407,6 +422,8 @@ bool ChartWidget::stackedRange(double &min, double &max) const
 
 QString ChartWidget::pointText(int series, int category) const
 {
+    if (category < 0)   // a line between the points
+        return QString("<b>%1</b>").arg(mData.series.at(series).toHtmlEscaped());
     QString value = mData.texts.value(series).value(category);
     if (value.isEmpty())
         value = QString::number(mData.values[series][category], 'g', 10);
@@ -422,19 +439,31 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
     const bool fromZero = bars || mStyle == Style::Area;
     const bool horizontal = mHorizontal;
     double min, max;
-    if (stacked)
-        stackedRange(min, max);
-    else
+    // the axis fits the shown series; if all are hidden, it keeps the range of all values
+    const bool shown = stacked ? stackedRange(min, max) : valueRange(min, max, true);
+    if (!shown)
         valueRange(min, max);
     if (fromZero) {
         min = qMin(min, 0.0);
         max = qMax(max, 0.0);
     }
     QFontMetrics fm(painter.font());
-    const QList<double> ticks = niceTicks(min, max, horizontal ? qMax(2, area.width() / 90) : qMax(2, area.height() / 40));
-    const double vMin = ticks.first();
-    const double vMax = ticks.last();
-    const double step = ticks.size() > 1 ? ticks.at(1) - ticks.at(0) : 1.0;
+    const int maxTicks = horizontal ? qMax(2, area.width() / 90) : qMax(2, area.height() / 40);
+    QList<double> ticks = niceTicks(min, max, maxTicks);
+    double vMin = ticks.first();
+    double vMax = ticks.last();
+    double step = ticks.size() > 1 ? ticks.at(1) - ticks.at(0) : 1.0;
+    if (mValueLo > 0.0 || mValueHi < 1.0) {
+        // zoomed: the axis shows exactly the zoomed range, with the ticks inside of it
+        const double lo = vMin + (vMax - vMin) * mValueLo;
+        const double hi = vMin + (vMax - vMin) * mValueHi;
+        ticks = niceTicks(lo, hi, maxTicks);
+        step = ticks.size() > 1 ? ticks.at(1) - ticks.at(0) : 1.0;
+        const double eps = step * 1e-9;
+        ticks.removeIf([lo, hi, eps](double t) { return t < lo - eps || t > hi + eps; });
+        vMin = lo;
+        vMax = hi;
+    }
 
     const int nCat = int(mData.categories.size());
     const int nSer = int(mData.series.size());
@@ -458,8 +487,12 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
     const QColor textColor = palette().color(QPalette::Text);
     QColor gridColor = textColor;
     gridColor.setAlphaF(0.15f);
-    const double slot = double(horizontal ? plot.height() : plot.width()) / nCat;
-    auto catPos = [&](double i) { return (horizontal ? plot.top() : plot.left()) + slot * (i + 0.5); };
+    mPlot = plot;
+    // the visible part of the categories (all if not zoomed), in category units
+    const double catFirst = nCat * mCategoryLo;
+    const double slot = double(horizontal ? plot.height() : plot.width()) / (nCat * (mCategoryHi - mCategoryLo));
+    auto catPos = [&](double i) { return (horizontal ? plot.top() : plot.left()) + slot * (i + 0.5 - catFirst); };
+    const QRectF plotF = QRectF(plot).adjusted(-1, -1, 1, 1);
     auto valPos = [&](double v) {
         double f = (v - vMin) / (vMax - vMin);
         return horizontal ? plot.left() + f * plot.width() : plot.bottom() - f * plot.height();
@@ -490,6 +523,8 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
     painter.setPen(textColor);
     for (int i = 0; i < nCat; i += every) {
         double c = catPos(i);
+        if (c < (horizontal ? plotF.top() : plotF.left()) || c > (horizontal ? plotF.bottom() : plotF.right()))
+            continue;   // zoomed out of view
         QString label = fm.elidedText(mData.categories.at(i), Qt::ElideRight, labelWidth);
         if (horizontal) {
             painter.drawLine(QPointF(plot.left() - 3, c), QPointF(plot.left(), c));
@@ -503,13 +538,19 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
     }
 
     painter.save();
-    painter.setClipRect(plot.adjusted(-HitRadius, -HitRadius, HitRadius, HitRadius));
+    // when zoomed, the data must not cover the axis labels
+    painter.setClipRect(isZoomed() ? plot : plot.adjusted(-HitRadius, -HitRadius, HitRadius, HitRadius));
     const double baseline = valPos(qBound(vMin, 0.0, vMax));
     if (bars) {
+        QList<int> shownSeries;
+        for (int s = 0; s < nSer; ++s)
+            if (!isHidden(mData.series.at(s)))
+                shownSeries << s;
         const double group = slot * 0.8;
-        const double barWidth = stacked ? group : group / nSer;
+        const double barWidth = stacked ? group : group / qMax(1, int(shownSeries.size()));
         QList<double> posTop(nCat, 0.0), negTop(nCat, 0.0);
-        for (int s = 0; s < nSer; ++s) {
+        for (int k = 0; k < shownSeries.size(); ++k) {
+            const int s = shownSeries.at(k);
             QColor barColor = colorFor(s, mData.series.at(s));
             if (isDimmed(mData.series.at(s)))
                 barColor.setAlphaF(0.2f);
@@ -526,11 +567,13 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
                     to = top + v;
                     top = to;
                 }
-                double start = catPos(c) - group / 2 + (stacked ? 0.0 : s * barWidth);
+                double start = catPos(c) - group / 2 + (stacked ? 0.0 : k * barWidth);
                 QRectF bar = QRectF(pt(start, valPos(from)), pt(start + qMax(1.0, barWidth), valPos(to))).normalized();
                 painter.drawRect(bar);
                 QPainterPath path;
-                path.addRect(bar.adjusted(-1, -1, 1, 1));
+                if (!bar.intersects(plotF))
+                    continue;
+                path.addRect(bar.intersected(plotF).adjusted(-1, -1, 1, 1));
                 mHitRegions << HitRegion{path, s, c};
             }
         }
@@ -548,6 +591,8 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
         // contiguous runs of values per series; missing values break lines and areas
         QList<QList<QPolygonF>> runs(nSer);
         for (int s = 0; s < nSer; ++s) {
+            if (isHidden(mData.series.at(s)))
+                continue;
             QPolygonF run;
             for (int c = 0; c < nCat; ++c) {
                 double v = mData.values[s][c];
@@ -559,7 +604,8 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
                 }
                 QPointF p = pt(catPos(c), valPos(v));
                 run << p;
-                mHitPoints << HitPoint{p, s, c};
+                if (plotF.contains(p))
+                    mHitPoints << HitPoint{p, s, c};
             }
             if (!run.isEmpty())
                 runs[s] << run;
@@ -598,7 +644,20 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
             for (const QPolygonF &r : std::as_const(runs[s])) {
                 painter.setPen(QPen(color, width));
                 painter.setBrush(Qt::NoBrush);
-                painter.drawPath(curvePath(r));
+                const QPainterPath curve = curvePath(r);
+                painter.drawPath(curve);
+                // the line itself can be clicked to highlight it, not only its points
+                if (r.size() > 1) {
+                    QPainterPathStroker stroker;
+                    stroker.setWidth(2 * HitRadius);
+                    QPainterPath hit = stroker.createStroke(curve);
+                    if (isZoomed()) {
+                        QPainterPath visible;
+                        visible.addRect(plotF);
+                        hit = hit.intersected(visible);
+                    }
+                    mHitRegions << HitRegion{hit, s, -1};
+                }
                 if (markers) {
                     painter.setPen(Qt::NoPen);
                     painter.setBrush(color);
@@ -661,7 +720,7 @@ void ChartWidget::paintPie(QPainter &painter, const QRect &area, QStringList &no
         double total = 0.0;
         for (int c = 0; c < nCat; ++c) {
             double v = mData.values[s][c];
-            if (std::isnan(v))
+            if (std::isnan(v) || isHidden(mData.categories.at(c)))
                 continue;
             if (v < 0)
                 ++negatives;
@@ -676,7 +735,7 @@ void ChartWidget::paintPie(QPainter &painter, const QRect &area, QStringList &no
         painter.setPen(QPen(palette().color(QPalette::Base), 1));
         for (int c = 0; c < nCat; ++c) {
             double v = mData.values[s][c];
-            if (std::isnan(v) || v <= 0)
+            if (std::isnan(v) || v <= 0 || isHidden(mData.categories.at(c)))
                 continue;
             double span = v / total * 360.0;
             QPainterPath path(center);
@@ -1076,10 +1135,12 @@ void ChartWidget::mousePressEvent(QMouseEvent *event)
         const QPoint pos = event->position().toPoint();
         int entry = legendEntryAt(pos);
         if (entry >= 0) {
-            if (mLegendEntries.at(entry).swatch.contains(pos))
+            if (event->modifiers() & Qt::ControlModifier)
+                showOnly(mLegendEntries.at(entry).label);
+            else if (mLegendEntries.at(entry).swatch.contains(pos))
                 chooseLegendColor(entry);
             else
-                toggleHighlight(mLegendEntries.at(entry).label);
+                toggleHidden(mLegendEntries.at(entry).label);
             return;
         }
         int side = colorBarSideAt(pos);
@@ -1123,8 +1184,8 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
             if (e.swatch.contains(pos.toPoint()))
                 tip = QString("Click to change the color of <b>%1</b>").arg(label);
             else
-                tip = QString(isHighlighted(e.label) ? "Click to remove the highlight of <b>%1</b>"
-                                                     : "Click to highlight <b>%1</b>").arg(label);
+                tip = QString(isHidden(e.label) ? "Click to show <b>%1</b>" : "Click to hide <b>%1</b>").arg(label)
+                      + "<br>Ctrl+click: show only this one";
         } else {
             tip = QString("Click to change the color of the %1 values").arg(side ? "highest" : "lowest");
         }
@@ -1158,23 +1219,60 @@ void ChartWidget::mouseReleaseEvent(QMouseEvent *event)
     QWidget::mouseReleaseEvent(event);
 }
 
+bool ChartWidget::isZoomed() const
+{
+    return mValueLo > 0.0 || mValueHi < 1.0 || mCategoryLo > 0.0 || mCategoryHi < 1.0;
+}
+
+void ChartWidget::zoom2D(const QPointF &pos, double factor, bool values)
+{
+    double &lo = values ? mValueLo : mCategoryLo;
+    double &hi = values ? mValueHi : mCategoryHi;
+    // position of the mouse along the axis, as fraction of the plot: values grow upwards, categories downwards
+    double f;
+    if (values == mHorizontal)  // the axis runs along x
+        f = (pos.x() - mPlot.left()) / qMax(1, mPlot.width());
+    else
+        f = values ? (mPlot.bottom() - pos.y()) / qMax(1, mPlot.height())
+                   : (pos.y() - mPlot.top()) / qMax(1, mPlot.height());
+    f = qBound(0.0, f, 1.0);
+    // at least one category, and a value range of at least a millionth of the full one
+    const double minSpan = values ? 1e-6 : qMin(1.0, 1.0 / qMax(1, int(mData.categories.size())));
+    const double fixed = lo + f * (hi - lo);    // stays under the mouse
+    const double span = qBound(minSpan, (hi - lo) / factor, 1.0);
+    lo = qBound(0.0, fixed - f * span, 1.0 - span);
+    hi = lo + span;
+    if (span >= 1.0) {
+        lo = 0.0;
+        hi = 1.0;
+    }
+    update();
+}
+
 void ChartWidget::mouseDoubleClickEvent(QMouseEvent *event)
 {
-    if (is3D() && event->button() == Qt::LeftButton)
+    if (event->button() == Qt::LeftButton && (is3D() || isZoomed()))
         resetView();
     QWidget::mouseDoubleClickEvent(event);
 }
 
 void ChartWidget::wheelEvent(QWheelEvent *event)
 {
-    if (!is3D()) {
-        QWidget::wheelEvent(event);
-        return;
-    }
     // some platforms turn the wheel into a horizontal one while Shift or Alt is held
     const QPoint angle = event->angleDelta();
     const double factor = std::pow(1.0015, angle.y() != 0 ? angle.y() : angle.x());
     const Qt::KeyboardModifiers mods = event->modifiers();
+    if (!is3D()) {
+        // 2D: Shift zooms the values, Ctrl the categories, at the mouse position
+        const bool values = mods & Qt::ShiftModifier;
+        if (mStyle == Style::Pie || mPlot.isEmpty() || !(values || (mods & Qt::ControlModifier))) {
+            QWidget::wheelEvent(event);
+            return;
+        }
+        zoom2D(event->position(), factor, values);
+        event->accept();
+        return;
+    }
     if (mods & Qt::ShiftModifier)
         mScaleZ = qBound(0.1, mScaleZ * factor, 10.0);
     else if (mods & Qt::ControlModifier)
@@ -1310,6 +1408,46 @@ void ChartWidget::toggleHighlight(const QString &label)
     update();
 }
 
+void ChartWidget::toggleHidden(const QString &label)
+{
+    // a hidden entry loses its highlight
+    if (!mHidden.remove(label)) {
+        mHidden.insert(label);
+        mHighlighted.remove(label);
+    }
+    update();
+}
+
+void ChartWidget::showOnly(const QString &label)
+{
+    const QStringList labels = legendLabels();
+    bool othersHidden = !mHidden.contains(label);
+    for (const QString &other : labels) {
+        if (other != label && !mHidden.contains(other)) {
+            othersHidden = false;
+            break;
+        }
+    }
+    if (othersHidden) {     // repeated: show all again
+        for (const QString &other : labels)
+            mHidden.remove(other);
+    } else {
+        for (const QString &other : labels) {
+            if (other == label)
+                continue;
+            mHidden.insert(other);
+            mHighlighted.remove(other);
+        }
+        mHidden.remove(label);
+    }
+    update();
+}
+
+bool ChartWidget::isHidden(const QString &label) const
+{
+    return !is3D() && mHidden.contains(label);
+}
+
 bool ChartWidget::isHighlighted(const QString &label) const
 {
     return mHighlightActive && mHighlighted.contains(label);
@@ -1379,11 +1517,20 @@ void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
     QMenu menu(this);
     QAction *clear = menu.addAction("Clear Highlight");
     clear->setEnabled(!mHighlighted.isEmpty() || !mHighlightedCategories.isEmpty());
+    QAction *showAll = menu.addAction("Show All");
+    showAll->setEnabled(!is3D() && !mHidden.isEmpty());
+    QAction *resetZoom = menu.addAction("Reset Zoom");
+    resetZoom->setEnabled(!is3D() && isZoomed());
     QAction *reset = menu.addAction("Reset Colors");
     reset->setEnabled(!mCustomColors.isEmpty() || mLowColor != DefaultLowColor || mHighColor != DefaultHighColor);
     QAction *chosen = menu.exec(event->globalPos());
     if (chosen == clear) {
         clearHighlight();
+    } else if (chosen == resetZoom) {
+        resetView();
+    } else if (chosen == showAll) {
+        mHidden.clear();
+        update();
     } else if (chosen == reset) {
         mCustomColors.clear();
         mLowColor = DefaultLowColor;

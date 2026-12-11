@@ -169,6 +169,7 @@ enum SettingsKey {
     skGdxSelectedItemsFirst,
     skGdxChartTypeLowDim,
     skGdxChartTypeHighDim,
+    skGdxChartFloating,
 
     // MIRO settings page
     skMiroInstallPath,

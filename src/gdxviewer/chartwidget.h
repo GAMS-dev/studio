@@ -77,7 +77,7 @@ public:
     static bool hasCurve(Style style);        // whether setCurve() applies
     Style style() const;
     void setMessage(const QString &message);
-    void resetView();
+    void resetView();       // the 3D view and the zoom of 2D charts
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -101,7 +101,7 @@ private:
     struct HitRegion {
         QPainterPath path;
         int series;
-        int category;
+        int category;       // -1 for a whole line
     };
     struct HitSegment {     // a net line segment in 3D charts
         QPointF a;
@@ -117,11 +117,16 @@ private:
     };
 
     bool is3D() const;
+    bool isZoomed() const;                                       // 2D charts
+    void zoom2D(const QPointF &pos, double factor, bool values);
     QColor colorFor(int index, const QString &label) const;
     const QStringList legendLabels() const;                       // series, or categories for pie charts
     bool hitAt(const QPointF &pos, int &series, int &category) const;
     void handleClick(const QPointF &pos);
     void toggleHighlight(const QString &label);
+    void toggleHidden(const QString &label);
+    void showOnly(const QString &label);                          // hides all other legend labels
+    bool isHidden(const QString &label) const;
     bool isHighlighted(const QString &label) const;
     bool isDimmed(const QString &label) const;
     void paintHighlights3D(QPainter &painter, const QList<QList<QPointF>> &projected,
@@ -142,7 +147,7 @@ private:
     void paintCartesian(QPainter &painter, const QRect &rect);
     void paintPie(QPainter &painter, const QRect &rect, QStringList &notes);
     void paintNet3D(QPainter &painter, const QRect &rect);
-    bool valueRange(double &min, double &max) const;
+    bool valueRange(double &min, double &max, bool skipHidden = false) const;
     bool stackedRange(double &min, double &max) const;
     QString pointText(int series, int category) const;
 
@@ -170,8 +175,17 @@ private:
     QSet<QString> mHighlighted;
     QSet<QString> mHighlightedCategories;   // category lines of 3D charts
     bool mHighlightActive = false;
+    // legend labels hidden by the user (2D charts only), kept while the data changes
+    QSet<QString> mHidden;
     bool mPressed = false;
     QPointF mPressPos;
+
+    // zoom of 2D charts: the visible part of the value and the category axis as fractions of the full range
+    double mValueLo = 0.0;
+    double mValueHi = 1.0;
+    double mCategoryLo = 0.0;
+    double mCategoryHi = 1.0;
+    QRect mPlot;            // plot area of the last painted 2D chart
 
     // 3D view
     double mYaw;

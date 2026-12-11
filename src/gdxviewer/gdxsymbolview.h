@@ -27,6 +27,7 @@
 #include <QCheckBox>
 #include <QSpinBox>
 #include <QComboBox>
+#include <QPointer>
 #include "gdxsymboltablemodel.h"
 #include "gdxsymbolviewstate.h"
 #include "tableviewdomainmodel.h"
@@ -162,7 +163,7 @@ private:
     QAbstractItemDelegate *mOriListDelegate = nullptr;
     QAbstractItemDelegate *mOriTableDelegate = nullptr;
     HeatmapDelegate *mHeatmapDelegate = nullptr;
-    ChartDialog *mChartDialog = nullptr;
+    QPointer<ChartDialog> mChartDialog;  // a dock widget of the main window, which may delete it first
     QString mHeatmapTooltipBase;
 
     bool mTableView = false;

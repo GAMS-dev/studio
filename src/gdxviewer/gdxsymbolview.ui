@@ -360,7 +360,7 @@
         <bool>false</bool>
        </property>
        <property name="toolTip">
-        <string>Shows the visible content of the table view as line chart or 3D net</string>
+        <string>Shows the visible content of the table view as chart</string>
        </property>
        <property name="text">
         <string>Chart</string>

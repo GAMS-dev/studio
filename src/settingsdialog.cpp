@@ -200,6 +200,7 @@ SettingsDialog::SettingsDialog(MainWindow *parent)
     connect(ui->cb_gdxDefaultSymbolView, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
     connect(ui->cb_gdxChartTypeLowDim, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
     connect(ui->cb_gdxChartTypeHighDim, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
+    connect(ui->cb_gdxChartFloating, &QCheckBox::clicked, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepStudio, &QRadioButton::toggled, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepLocale, &QRadioButton::toggled, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepCustom, &QRadioButton::toggled, this, &SettingsDialog::setModified);
@@ -325,6 +326,7 @@ void SettingsDialog::loadSettings()
     ui->cb_gdxDefaultSymbolView->setCurrentIndex(mSettings->toInt(skGdxDefaultSymbolView));
     ui->cb_gdxChartTypeLowDim->setCurrentIndex(qMax(0, ui->cb_gdxChartTypeLowDim->findData(mSettings->toString(skGdxChartTypeLowDim))));
     ui->cb_gdxChartTypeHighDim->setCurrentIndex(qMax(0, ui->cb_gdxChartTypeHighDim->findData(mSettings->toString(skGdxChartTypeHighDim))));
+    ui->cb_gdxChartFloating->setChecked(mSettings->toBool(skGdxChartFloating));
     int decimalSeparator = mSettings->toInt(skGdxDecSepCopy);
     switch (decimalSeparator) {
         case 0: ui->rb_decSepStudio->setChecked(true); break;
@@ -508,6 +510,7 @@ void SettingsDialog::saveSettings()
     mSettings->setInt(skGdxDefaultSymbolView, ui->cb_gdxDefaultSymbolView->currentIndex());
     mSettings->setString(skGdxChartTypeLowDim, ui->cb_gdxChartTypeLowDim->currentData().toString());
     mSettings->setString(skGdxChartTypeHighDim, ui->cb_gdxChartTypeHighDim->currentData().toString());
+    mSettings->setBool(skGdxChartFloating, ui->cb_gdxChartFloating->isChecked());
     int decimalSeparator = 0;
     if (ui->rb_decSepStudio->isChecked())
         decimalSeparator = 0;

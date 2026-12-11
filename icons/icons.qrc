@@ -93,6 +93,7 @@
         <file alias="link">solid/link.svg</file>
         <file alias="lock">solid/lock.svg</file>
         <file alias="lock-open">solid/lock-open.svg</file>
+        <file alias="pin">solid/pin.svg</file>
         <file alias="menu">solid/menu.svg</file>
         <file alias="new">solid/new.svg</file>
         <file alias="new-w">solid/new-w.svg</file>

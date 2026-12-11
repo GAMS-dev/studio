@@ -20,7 +20,7 @@
 #ifndef GAMS_STUDIO_GDXVIEWER_CHARTDIALOG_H
 #define GAMS_STUDIO_GDXVIEWER_CHARTDIALOG_H
 
-#include <QDialog>
+#include <QDockWidget>
 #include <QPointer>
 #include <QTimer>
 #include "settings.h"
@@ -30,6 +30,9 @@ class QAbstractItemModel;
 class QComboBox;
 class QCheckBox;
 class QPushButton;
+class QToolButton;
+class QSizeGrip;
+class QMainWindow;
 class QLabel;
 class QImage;
 class QMimeData;
@@ -39,25 +42,30 @@ namespace studio {
 namespace gdxviewer {
 
 class ChartWidget;
+class ElidedLabel;
 struct ChartData;
 
 ///
-/// \brief Non-modal window that shows the visible content of a GDX table view as chart.
+/// \brief Dock widget that shows the visible content of a GDX table view as chart.
 /// It follows changes of the table view (pivoting, filters, squeezed defaults) while open.
+/// It is docked to the right area of the main window or floating.
 ///
-class ChartDialog : public QDialog
+class ChartDialog : public QDockWidget
 {
     Q_OBJECT
 
 public:
-    ChartDialog(QTableView *tableView, int symbolDim, QWidget *parent = nullptr);
+    ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *mainWindow);
 
+    // docks the chart to the right area of the main window (as tab of other charts there) or lets it float
+    void place(bool floating);
     void setTableViewActive(bool active);
 
 public slots:
     void scheduleRefresh();
 
 protected:
+    bool event(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
 
 private slots:
@@ -65,14 +73,16 @@ private slots:
     void copyImage();
 
 private:
+    QWidget *createTitleBar();
+    void setStayOnTop(bool onTop);
     void connectModel(QAbstractItemModel *model);
     void setClipboardImage(const QImage &image);
     void updateHint();
     static QMimeData *createImageMimeData(const QImage &image);
     ChartData collectData() const;
 
-    static const int MaxSeries = 100;
-    static const int MaxCategories = 2000;
+    static constexpr int MaxSeries = 100;
+    static constexpr int MaxCategories = 2000;
 
     QTableView *mTableView;
     QPointer<QAbstractItemModel> mModel;
@@ -81,8 +91,12 @@ private:
     QCheckBox *mSwap;
     QCheckBox *mHorizontal;
     QComboBox *mCurve;
+    QLabel *mTitle;
+    QToolButton *mOnTop;
+    QToolButton *mFloat;
     QPushButton *mCopyButton;
-    QLabel *mHint = nullptr;
+    ElidedLabel *mHint = nullptr;
+    QSizeGrip *mSizeGrip = nullptr;
     QTimer mCopyFeedback;
     int mCopyAttempt = 0;
     QTimer mRefreshTimer;

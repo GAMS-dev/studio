@@ -36,6 +36,7 @@
 #include "chartdialog.h"
 
 #include <QClipboard>
+#include <QMainWindow>
 #include <QWidgetAction>
 #include <QLabel>
 #include <QTimer>
@@ -218,7 +219,7 @@ GdxSymbolView::GdxSymbolView(QWidget *parent) :
 
 GdxSymbolView::~GdxSymbolView()
 {
-    delete mChartDialog;  // parentless window that refers to ui->tvTableView
+    delete mChartDialog;  // dock widget of the main window that refers to ui->tvTableView
     delete mHeatmapDelegate;
     if (mTvModel)
         delete mTvModel;
@@ -824,15 +825,17 @@ void GdxSymbolView::updateChartButton()
     else if (!mTableView)
         ui->pbChart->setToolTip("Chart: switch to the table view to show its content as chart");
     else
-        ui->pbChart->setToolTip("Shows the visible content of the table view as line chart or 3D net");
+        ui->pbChart->setToolTip("Shows the visible content of the table view as chart");
     if (mChartDialog)
         mChartDialog->setTableViewActive(mTableView);
 }
 
 void GdxSymbolView::showChart()
 {
-    if (!mChartDialog)
-        mChartDialog = new ChartDialog(ui->tvTableView, mSym->dim());
+    if (!mChartDialog) {
+        mChartDialog = new ChartDialog(ui->tvTableView, mSym->dim(), qobject_cast<QMainWindow*>(window()));
+        mChartDialog->place(Settings::settings()->toBool(skGdxChartFloating));
+    }
     mChartDialog->setWindowTitle("Chart - " + mSym->name());
     mChartDialog->setTableViewActive(mTableView);
     mChartDialog->show();

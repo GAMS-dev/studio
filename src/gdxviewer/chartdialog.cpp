@@ -22,8 +22,10 @@
 #include "tableviewmodel.h"
 #include "gclgms.h"
 #include "settings.h"
+#include "theme.h"
 
 #include <QApplication>
+#include <QGuiApplication>
 #include <QBuffer>
 #include <QCheckBox>
 #include <QClipboard>
@@ -31,9 +33,13 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
+#include <QMainWindow>
 #include <QMimeData>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QSizeGrip>
 #include <QTableView>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <limits>
 
@@ -41,8 +47,61 @@ namespace gams {
 namespace studio {
 namespace gdxviewer {
 
-ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QWidget *parent)
-    : QDialog(parent)
+///
+/// \brief A single line label that elides its text and shows the full text as tooltip if it's elided.
+///
+class ElidedLabel : public QLabel
+{
+public:
+    explicit ElidedLabel(QWidget *parent) : QLabel(parent)
+    {
+        // doesn't force a minimum width on the layout
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+    void setFullText(const QString &text)
+    {
+        mFullText = text;
+        updateText();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QLabel::resizeEvent(event);
+        updateText();
+    }
+
+private:
+    void updateText()
+    {
+        const QString elided = fontMetrics().elidedText(mFullText, Qt::ElideRight, contentsRect().width());
+        setText(elided);
+        setToolTip(elided == mFullText ? QString() : mFullText);
+    }
+    QString mFullText;
+};
+
+namespace {
+
+QString styleToolTip(ChartWidget::Style style)
+{
+    switch (style) {
+    case ChartWidget::Style::Line: return "Row labels on the x axis, one line per column";
+    case ChartWidget::Style::Area: return "Like the line chart, with the area below each line filled";
+    case ChartWidget::Style::Bar: return "Row labels on the x axis, one bar per column side by side";
+    case ChartWidget::Style::StackedBar: return "Row labels on the x axis, the bars of all columns stacked";
+    case ChartWidget::Style::Pie: return "One pie per column, one slice per row";
+    case ChartWidget::Style::Net3D: return "Row labels on x, column labels on y, values as height of a wire net";
+    case ChartWidget::Style::FilledNet3D: return "Like the 3D net, with the meshes filled in the color of their height";
+    case ChartWidget::Style::SplineSurface3D: return "A smooth surface through the values, colored by height";
+    }
+    return QString();
+}
+
+} // namespace
+
+ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *mainWindow)
+    : QDockWidget(mainWindow)
     , mTableView(tableView)
     , mChart(new ChartWidget(this))
     , mStyle(new QComboBox(this))
@@ -50,22 +109,26 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QWidget *parent)
     , mHorizontal(new QCheckBox("Horizontal", this))
     , mCurve(new QComboBox(this))
 {
-    // a parentless window, so the main window can be raised above it;
-    // the owning GdxSymbolView deletes it, and it must not keep Studio alive on its own
-    setWindowFlags(Qt::Window);
+    // the owning GdxSymbolView deletes it, closing only hides it; it must not keep Studio alive on its own
+    static int counter = 0;
+    setObjectName(QString("gdxChart%1").arg(++counter));  // required to save the state of the main window
     setAttribute(Qt::WA_DeleteOnClose, false);
     setAttribute(Qt::WA_QuitOnClose, false);
-    setSizeGripEnabled(true);
+    setAllowedAreas(Qt::AllDockWidgetAreas);    // restricted while dragging, see event()
+    setFeatures(DockWidgetClosable | DockWidgetMovable | DockWidgetFloatable);
+    setTitleBarWidget(createTitleBar());
 
-    for (ChartWidget::Style style : ChartWidget::styles())
+    for (ChartWidget::Style style : ChartWidget::styles()) {
         mStyle->addItem(ChartWidget::styleName(style), int(style));
+        mStyle->setItemData(mStyle->count() - 1, styleToolTip(style), Qt::ToolTipRole);
+    }
     mStyle->setToolTip("<body style='white-space: nowrap;'>Line, area, bar: row labels on the x axis, one series per column<br>"
                        "Pie: one pie per column, one slice per row<br>"
                        "3D net and spline surface: row labels on x, column labels on y, values as height<br>"
                        "The chosen type is used for the next chart of a symbol with the same dimension group (1-2 or 3+)</body>");
     // the chart type is stored separately for symbols with up to two and with three or more dimensions
     mTypeKey = symbolDim >= 3 ? SettingsKey::skGdxChartTypeHighDim : SettingsKey::skGdxChartTypeLowDim;
-    const ChartWidget::Style fallback = symbolDim >= 3 ? ChartWidget::Style::Net3D : ChartWidget::Style::Line;
+    const ChartWidget::Style fallback = symbolDim >= 3 ? ChartWidget::Style::Net3D : ChartWidget::Style::Bar;
     const ChartWidget::Style initial = ChartWidget::styleFromKey(Settings::settings()->toString(mTypeKey), fallback);
     mStyle->setCurrentIndex(mStyle->findData(int(initial)));
     mChart->setStyle(initial);
@@ -73,12 +136,16 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QWidget *parent)
     mHorizontal->setToolTip("Turn line, area and bar charts by 90 degrees: categories down the left side, values along the bottom");
     mHorizontal->setEnabled(ChartWidget::hasOrientation(initial));
     mCurve->addItem("Straight", int(ChartWidget::Curve::Straight));
+    mCurve->setItemData(0, "Straight lines between the points", Qt::ToolTipRole);
     mCurve->addItem("Spline", int(ChartWidget::Curve::Spline));
-    mCurve->addItem("Spline (exact min/max)", int(ChartWidget::Curve::MonotoneSpline));
+    mCurve->setItemData(1, "Smooth curves, may overshoot between the points", Qt::ToolTipRole);
+    mCurve->addItem("Spline exact", int(ChartWidget::Curve::MonotoneSpline));
+    mCurve->setItemData(2, "<body style='white-space: nowrap;'>Smooth curves that stay within neighboring points,<br>"
+                           "so minima and maxima are exactly at the data points</body>", Qt::ToolTipRole);
     mCurve->setToolTip("<body style='white-space: nowrap;'>How line and area charts connect their points:<br>"
                        "Straight: straight lines<br>"
                        "Spline: smooth curves, may overshoot between the points<br>"
-                       "Spline (exact min/max): smooth curves that stay within neighboring points,<br>"
+                       "Spline exact: smooth curves that stay within neighboring points,<br>"
                        "so minima and maxima are exactly at the data points</body>");
     mCurve->setEnabled(ChartWidget::hasCurve(initial));
 
@@ -93,23 +160,31 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QWidget *parent)
     auto *controls = new QHBoxLayout;
     controls->addWidget(new QLabel("Style:", this));
     controls->addWidget(mStyle);
-    controls->addSpacing(12);
+    controls->addWidget(mCurve);
+    controls->addSpacing(6);
     controls->addWidget(mSwap);
     controls->addWidget(mHorizontal);
-    controls->addWidget(mCurve);
     controls->addStretch();
     controls->addWidget(mCopyButton);
 
-    auto *layout = new QVBoxLayout(this);
+    auto *content = new QWidget(this);
+    setWidget(content);
+    auto *layout = new QVBoxLayout(content);
+    layout->setContentsMargins(6, 4, 2, 2);   // keeps the size grip in the corner
     layout->addLayout(controls);
     layout->addWidget(mChart, 1);
-    // usage hints live outside the chart, so they don't end up in copied images
-    mHint = new QLabel(this);
-    mHint->setWordWrap(true);
+    // usage hints live outside the chart, so they don't end up in copied images; a single line, elided if needed
+    mHint = new ElidedLabel(this);
     QPalette hintPalette = mHint->palette();
     hintPalette.setColor(QPalette::WindowText, hintPalette.color(QPalette::PlaceholderText));
     mHint->setPalette(hintPalette);
-    layout->addWidget(mHint);
+    // the frame of a floating dock widget is too thin to grab: a size grip in the corner
+    mSizeGrip = new QSizeGrip(this);
+    mSizeGrip->setVisible(false);
+    auto *bottom = new QHBoxLayout;
+    bottom->addWidget(mHint, 1);
+    bottom->addWidget(mSizeGrip, 0, Qt::AlignBottom | Qt::AlignRight);
+    layout->addLayout(bottom);
     updateHint();
 
     connect(mStyle, &QComboBox::currentIndexChanged, this, [this]() {
@@ -127,13 +202,122 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QWidget *parent)
     });
     connect(mCopyButton, &QPushButton::clicked, this, &ChartDialog::copyImage);
 
+
     // coalesce bursts of model signals (e.g. during pivoting) into one refresh
     mRefreshTimer.setSingleShot(true);
     mRefreshTimer.setInterval(50);
     connect(&mRefreshTimer, &QTimer::timeout, this, &ChartDialog::refresh);
 
-    resize(900, 560);
     refresh();
+}
+
+QWidget *ChartDialog::createTitleBar()
+{
+    // a custom title bar, the native one of a floating window can't hold the stay-on-top button.
+    // Mouse events not handled here go to the QDockWidget, which moves, docks, and undocks it.
+    auto *bar = new QWidget(this);
+    auto *layout = new QHBoxLayout(bar);
+    layout->setContentsMargins(6, 2, 2, 2);
+    layout->setSpacing(2);
+    mTitle = new QLabel(windowTitle(), bar);
+    mTitle->setToolTip("Drag to move the chart, hold Shift while dragging to dock it");
+    layout->addWidget(mTitle, 1);
+    auto button = [bar, layout](const QString &icon, const QString &tip) {
+        auto *b = new QToolButton(bar);
+        b->setIcon(Theme::icon(icon));
+        b->setToolTip(tip);
+        b->setAutoRaise(true);
+        b->setFocusPolicy(Qt::NoFocus);
+        layout->addWidget(b);
+        return b;
+    };
+    mOnTop = button(":/%1/pin", "Keep this chart in front of other windows");
+    mOnTop->setCheckable(true);
+    mOnTop->setVisible(false);
+    mFloat = button(":/%1/external-link", "Undock the chart");
+    QToolButton *close = button(":/%1/remove", "Close the chart");
+
+    connect(this, &QDockWidget::windowTitleChanged, mTitle, &QLabel::setText);
+    connect(mOnTop, &QToolButton::toggled, this, &ChartDialog::setStayOnTop);
+    connect(mFloat, &QToolButton::clicked, this, [this]() { setFloating(!isFloating()); });
+    connect(close, &QToolButton::clicked, this, &QDockWidget::close);
+    connect(this, &QDockWidget::topLevelChanged, this, [this](bool floating) {
+        // docked charts are part of the main window: a floating one starts without stay-on-top
+        if (!floating && mOnTop->isChecked()) {
+            mOnTop->blockSignals(true);
+            mOnTop->setChecked(false);
+            mOnTop->blockSignals(false);
+        }
+        mOnTop->setVisible(floating);
+        mSizeGrip->setVisible(floating);
+        mFloat->setToolTip(floating ? "Dock the chart to the main window" : "Undock the chart");
+        mTitle->setToolTip(floating ? "Drag to move the chart, hold Shift while dragging to dock it"
+                                    : "Drag to undock the chart, hold Shift while dragging to dock it elsewhere");
+    });
+    return bar;
+}
+
+bool ChartDialog::event(QEvent *event)
+{
+    // dragging the chart docks it only while Shift is held: the main window asks for the allowed areas
+    // while the chart is dragged over it. The dock button and a double-click on the title still dock it.
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseMove: {
+        const bool shift = QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier;
+        const Qt::DockWidgetAreas areas = shift ? Qt::AllDockWidgetAreas : Qt::NoDockWidgetArea;
+        if (allowedAreas() != areas)
+            setAllowedAreas(areas);
+        break;
+    }
+    case QEvent::MouseButtonRelease: {
+        const bool res = QDockWidget::event(event);
+        setAllowedAreas(Qt::AllDockWidgetAreas);
+        return res;
+    }
+    default:
+        break;
+    }
+    return QDockWidget::event(event);
+}
+
+void ChartDialog::setStayOnTop(bool onTop)
+{
+    if (!isFloating())
+        return;
+    // changing the window flags hides the window, show it again at the same place
+    const bool visible = isVisible();
+    const QRect frame = geometry();
+    setWindowFlag(Qt::WindowStaysOnTopHint, onTop);
+    if (visible) {
+        setGeometry(frame);
+        show();
+    }
+}
+
+void ChartDialog::place(bool floating)
+{
+    QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
+    // a floating chart is also added, so it can be docked later
+    if (main)
+        main->addDockWidget(Qt::RightDockWidgetArea, this);
+    if (!main || floating) {
+        setFloating(true);
+        resize(900, 560);
+        if (main)
+            move(main->geometry().center() - rect().center());
+        return;
+    }
+    // further charts become tabs of a chart that is already docked to the right area
+    const QList<ChartDialog*> charts = main->findChildren<ChartDialog*>();
+    for (ChartDialog *chart : charts) {
+        if (chart != this && chart->isVisible() && !chart->isFloating()
+                && main->dockWidgetArea(chart) == Qt::RightDockWidgetArea) {
+            main->tabifyDockWidget(chart, this);
+            return;
+        }
+    }
+    main->resizeDocks({this}, {qMax(400, main->width() * 2 / 5)}, Qt::Horizontal);
 }
 
 void ChartDialog::updateHint()
@@ -141,12 +325,13 @@ void ChartDialog::updateHint()
     const ChartWidget::Style style = mChart->style();
     if (style == ChartWidget::Style::Net3D || style == ChartWidget::Style::FilledNet3D
             || style == ChartWidget::Style::SplineSurface3D)
-        mHint->setText("Drag to rotate, wheel to zoom, double-click to reset. "
+        mHint->setFullText("Drag to rotate, wheel to zoom, double-click to reset. "
                        "Shift+wheel: scale values, Ctrl+wheel: scale x axis, Alt+wheel: scale y axis. "
                        "Click a line or node to highlight it, empty space to clear, the color bar to change colors.");
     else
-        mHint->setText("Click data or a legend name to highlight it, empty space to clear. "
-                       "Click a legend color to change it. Right-click for more.");
+        mHint->setFullText("Click a line, bar, or slice to highlight it, empty space to clear. Click a legend name to "
+                       "hide or show it (Ctrl: show only this one), a legend color to change it. Shift+wheel: zoom values, Ctrl+wheel: zoom categories, "
+                       "double-click: reset. Right-click for more.");
 }
 
 void ChartDialog::setTableViewActive(bool active)
@@ -163,7 +348,7 @@ void ChartDialog::scheduleRefresh()
 
 void ChartDialog::showEvent(QShowEvent *event)
 {
-    QDialog::showEvent(event);
+    QDockWidget::showEvent(event);
     refresh();  // changes while hidden were not tracked
 }
 
