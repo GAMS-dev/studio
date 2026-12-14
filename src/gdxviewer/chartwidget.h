@@ -115,6 +115,10 @@ private:
         QString label;
         int index;
     };
+    struct TruncatedLabel { // an elided axis or pie label, its full text is shown as tooltip
+        QRectF rect;
+        QString text;
+    };
 
     bool is3D() const;
     bool isZoomed() const;                                       // 2D charts
@@ -136,6 +140,8 @@ private:
     void clearHighlight();
     QColor heightColor(double t) const;
     int legendEntryAt(const QPoint &pos) const;
+    QString elideLabel(const QFontMetrics &fm, const QString &text, int width, const QRectF &rect);
+    int truncatedLabelAt(const QPointF &pos) const;
     int colorBarSideAt(const QPoint &pos) const;    // -1: none, 0: low end, 1: high end
     void chooseLegendColor(int entry);
     void chooseHeightColor(int side);
@@ -164,6 +170,7 @@ private:
     QList<HitRegion> mHitRegions;
     QList<HitSegment> mHitSegments;
     QList<LegendEntry> mLegendEntries;
+    QList<TruncatedLabel> mTruncatedLabels;
     QRect mColorBar;
 
     // colors chosen by the user: per legend label, and the ends of the 3D height gradient

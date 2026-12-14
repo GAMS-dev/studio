@@ -42,8 +42,22 @@ namespace studio {
 namespace gdxviewer {
 
 class ChartWidget;
-class ElidedLabel;
 struct ChartData;
+
+///
+/// \brief Emits changed() when a chart is opened or closed, or the maximal number of open charts has changed.
+///
+class ChartTracker : public QObject
+{
+    Q_OBJECT
+public:
+    static ChartTracker *instance();
+signals:
+    void changed();
+    void settingsChanged();     // the chart settings may have changed, also emits changed()
+private:
+    ChartTracker();
+};
 
 ///
 /// \brief Dock widget that shows the visible content of a GDX table view as chart.
@@ -56,6 +70,11 @@ class ChartDialog : public QDockWidget
 
 public:
     ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *mainWindow);
+    ~ChartDialog() override;
+
+    bool isOpen() const;                // shown, also as a hidden tab of the dock area; closing only hides it
+    static int openCount();
+    static bool limitReached();         // the maximal number of open charts (see the settings) is reached
 
     // docks the chart to the right area of the main window (as tab of other charts there) or lets it float
     void place(bool floating);
@@ -66,7 +85,9 @@ public slots:
 
 protected:
     bool event(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private slots:
     void refresh();
@@ -78,11 +99,9 @@ private:
     void connectModel(QAbstractItemModel *model);
     void setClipboardImage(const QImage &image);
     void updateHint();
+    void showHints(bool show);
     static QMimeData *createImageMimeData(const QImage &image);
     ChartData collectData() const;
-
-    static constexpr int MaxSeries = 100;
-    static constexpr int MaxCategories = 2000;
 
     QTableView *mTableView;
     QPointer<QAbstractItemModel> mModel;
@@ -95,7 +114,8 @@ private:
     QToolButton *mOnTop;
     QToolButton *mFloat;
     QPushButton *mCopyButton;
-    ElidedLabel *mHint = nullptr;
+    QToolButton *mHintButton = nullptr;
+    QLabel *mHintPopup = nullptr;
     QSizeGrip *mSizeGrip = nullptr;
     QTimer mCopyFeedback;
     int mCopyAttempt = 0;

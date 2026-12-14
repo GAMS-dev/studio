@@ -40,48 +40,24 @@
 #include <QSizeGrip>
 #include <QTableView>
 #include <QToolButton>
+#include <QToolTip>
+#include <QScreen>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <limits>
 
 namespace gams {
 namespace studio {
 namespace gdxviewer {
 
-///
-/// \brief A single line label that elides its text and shows the full text as tooltip if it's elided.
-///
-class ElidedLabel : public QLabel
-{
-public:
-    explicit ElidedLabel(QWidget *parent) : QLabel(parent)
-    {
-        // doesn't force a minimum width on the layout
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    }
-    void setFullText(const QString &text)
-    {
-        mFullText = text;
-        updateText();
-    }
-
-protected:
-    void resizeEvent(QResizeEvent *event) override
-    {
-        QLabel::resizeEvent(event);
-        updateText();
-    }
-
-private:
-    void updateText()
-    {
-        const QString elided = fontMetrics().elidedText(mFullText, Qt::ElideRight, contentsRect().width());
-        setText(elided);
-        setToolTip(elided == mFullText ? QString() : mFullText);
-    }
-    QString mFullText;
-};
-
 namespace {
+
+// all chart dialogs, to count the open ones
+QList<ChartDialog*> &charts()
+{
+    static QList<ChartDialog*> res;
+    return res;
+}
 
 QString styleToolTip(ChartWidget::Style style)
 {
@@ -100,6 +76,39 @@ QString styleToolTip(ChartWidget::Style style)
 
 } // namespace
 
+ChartTracker::ChartTracker()
+{
+    connect(this, &ChartTracker::settingsChanged, this, &ChartTracker::changed);
+}
+
+ChartTracker *ChartTracker::instance()
+{
+    static ChartTracker tracker;
+    return &tracker;
+}
+
+ChartDialog::~ChartDialog()
+{
+    charts().removeAll(this);
+    emit ChartTracker::instance()->changed();
+}
+
+bool ChartDialog::isOpen() const
+{
+    // unchecked when closed (hidden), checked while shown, also as hidden tab
+    return toggleViewAction()->isChecked();
+}
+
+int ChartDialog::openCount()
+{
+    return int(std::count_if(charts().begin(), charts().end(), [](ChartDialog *c) { return c->isOpen(); }));
+}
+
+bool ChartDialog::limitReached()
+{
+    return openCount() >= qMax(1, Settings::settings()->toInt(skGdxChartMaxOpen));
+}
+
 ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *mainWindow)
     : QDockWidget(mainWindow)
     , mTableView(tableView)
@@ -117,6 +126,9 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *main
     setAllowedAreas(Qt::AllDockWidgetAreas);    // restricted while dragging, see event()
     setFeatures(DockWidgetClosable | DockWidgetMovable | DockWidgetFloatable);
     setTitleBarWidget(createTitleBar());
+    charts() << this;
+    connect(toggleViewAction(), &QAction::toggled, ChartTracker::instance(), &ChartTracker::changed);
+    connect(ChartTracker::instance(), &ChartTracker::settingsChanged, this, &ChartDialog::scheduleRefresh);
 
     for (ChartWidget::Style style : ChartWidget::styles()) {
         mStyle->addItem(ChartWidget::styleName(style), int(style));
@@ -166,6 +178,19 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *main
     controls->addWidget(mHorizontal);
     controls->addStretch();
     controls->addWidget(mCopyButton);
+    // usage hints live outside the chart, so they don't end up in copied images: shown by the "?" button
+    mHintButton = new QToolButton(this);
+    mHintButton->setText("?");
+    mHintButton->setToolTip("Show how to use the chart");
+    mHintButton->setCheckable(true);
+    mHintButton->setFocusPolicy(Qt::NoFocus);
+    controls->addWidget(mHintButton);
+    mHintPopup = new QLabel(this, Qt::ToolTip | Qt::FramelessWindowHint);
+    mHintPopup->setPalette(QToolTip::palette());
+    mHintPopup->setFont(QToolTip::font());
+    mHintPopup->setFrameStyle(QFrame::Box | QFrame::Plain);
+    mHintPopup->setMargin(4);
+    mHintPopup->setTextFormat(Qt::PlainText);
 
     auto *content = new QWidget(this);
     setWidget(content);
@@ -173,16 +198,11 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *main
     layout->setContentsMargins(6, 4, 2, 2);   // keeps the size grip in the corner
     layout->addLayout(controls);
     layout->addWidget(mChart, 1);
-    // usage hints live outside the chart, so they don't end up in copied images; a single line, elided if needed
-    mHint = new ElidedLabel(this);
-    QPalette hintPalette = mHint->palette();
-    hintPalette.setColor(QPalette::WindowText, hintPalette.color(QPalette::PlaceholderText));
-    mHint->setPalette(hintPalette);
     // the frame of a floating dock widget is too thin to grab: a size grip in the corner
     mSizeGrip = new QSizeGrip(this);
     mSizeGrip->setVisible(false);
     auto *bottom = new QHBoxLayout;
-    bottom->addWidget(mHint, 1);
+    bottom->addStretch();
     bottom->addWidget(mSizeGrip, 0, Qt::AlignBottom | Qt::AlignRight);
     layout->addLayout(bottom);
     updateHint();
@@ -201,6 +221,7 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *main
         mChart->setCurve(ChartWidget::Curve(mCurve->currentData().toInt()));
     });
     connect(mCopyButton, &QPushButton::clicked, this, &ChartDialog::copyImage);
+    connect(mHintButton, &QToolButton::toggled, this, &ChartDialog::showHints);
 
 
     // coalesce bursts of model signals (e.g. during pivoting) into one refresh
@@ -322,16 +343,77 @@ void ChartDialog::place(bool floating)
 
 void ChartDialog::updateHint()
 {
+    // one hint per line
     const ChartWidget::Style style = mChart->style();
+    QStringList hints;
     if (style == ChartWidget::Style::Net3D || style == ChartWidget::Style::FilledNet3D
             || style == ChartWidget::Style::SplineSurface3D)
-        mHint->setFullText("Drag to rotate, wheel to zoom, double-click to reset. "
-                       "Shift+wheel: scale values, Ctrl+wheel: scale x axis, Alt+wheel: scale y axis. "
-                       "Click a line or node to highlight it, empty space to clear, the color bar to change colors.");
+        hints << "Drag to rotate, wheel to zoom"
+              << "Shift+wheel: scale the values"
+              << "Ctrl+wheel: scale the x axis"
+              << "Alt+wheel: scale the y axis"
+              << "Double-click: reset the view"
+              << "Click a line or node to highlight it, empty space to clear"
+              << "Click the color bar to change the colors";
     else
-        mHint->setFullText("Click a line, bar, or slice to highlight it, empty space to clear. Click a legend name to "
-                       "hide or show it (Ctrl: show only this one), a legend color to change it. Shift+wheel: zoom values, Ctrl+wheel: zoom categories, "
-                       "double-click: reset. Right-click for more.");
+        hints << "Click a line, bar, or slice to highlight it, empty space to clear"
+              << "Click a legend name to hide or show it, Ctrl+click to show only this one"
+              << "Click a legend color to change it"
+              << "Shift+wheel: zoom the values"
+              << "Ctrl+wheel: zoom the categories"
+              << "Double-click: reset the zoom"
+              << "Right-click for more";
+    hints << "Hover a truncated label to see its full text";
+    mHintPopup->setText(hints.join('\n'));
+    if (mHintPopup->isVisible())
+        showHints(true);
+}
+
+void ChartDialog::showHints(bool show)
+{
+    // a tooltip that stays until the next click or key press, or until the window is left
+    if (!show) {
+        mHintPopup->hide();
+        qApp->removeEventFilter(this);
+        return;
+    }
+    // the size is only final once the popup is polished: show it first, then place it
+    mHintPopup->show();
+    mHintPopup->adjustSize();
+    QPoint pos = mHintButton->mapToGlobal(QPoint(mHintButton->width() - mHintPopup->width(), mHintButton->height() + 2));
+    if (QScreen *screen = mHintButton->screen()) {
+        const QRect avail = screen->availableGeometry();
+        pos.setX(qBound(avail.left(), pos.x(), avail.right() - mHintPopup->width()));
+        pos.setY(qMin(pos.y(), avail.bottom() - mHintPopup->height()));
+    }
+    mHintPopup->move(pos);
+    qApp->installEventFilter(this);
+}
+
+bool ChartDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    // closes the hints, a click on the "?" button toggles them by itself
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::Wheel:
+        if (watched != mHintButton)
+            mHintButton->setChecked(false);
+        break;
+    case QEvent::KeyPress:
+    case QEvent::WindowDeactivate:
+        mHintButton->setChecked(false);
+        break;
+    default:
+        break;
+    }
+    return QDockWidget::eventFilter(watched, event);
+}
+
+void ChartDialog::hideEvent(QHideEvent *event)
+{
+    mHintButton->setChecked(false);
+    QDockWidget::hideEvent(event);
 }
 
 void ChartDialog::setTableViewActive(bool active)
@@ -402,8 +484,9 @@ ChartData ChartDialog::collectData() const
     const Qt::Orientation catOrient = swap ? Qt::Horizontal : Qt::Vertical;
     const Qt::Orientation serOrient = swap ? Qt::Vertical : Qt::Horizontal;
 
-    const int nCat = qMin(int(catSections.size()), MaxCategories);
-    const int nSer = qMin(int(serSections.size()), MaxSeries);
+    // the limits are set in the settings
+    const int nCat = qMin(int(catSections.size()), qMax(1, Settings::settings()->toInt(skGdxChartMaxCategories)));
+    const int nSer = qMin(int(serSections.size()), qMax(1, Settings::settings()->toInt(skGdxChartMaxSeries)));
     auto label = [model](int section, Qt::Orientation orient) {
         return model->headerData(section, orient, Qt::DisplayRole).toStringList().join(".");
     };

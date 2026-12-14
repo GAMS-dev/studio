@@ -201,6 +201,9 @@ SettingsDialog::SettingsDialog(MainWindow *parent)
     connect(ui->cb_gdxChartTypeLowDim, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
     connect(ui->cb_gdxChartTypeHighDim, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SettingsDialog::setModified);
     connect(ui->cb_gdxChartFloating, &QCheckBox::clicked, this, &SettingsDialog::setModified);
+    connect(ui->sb_gdxChartMaxOpen, QOverload<int>::of(&QSpinBox::valueChanged), this, &SettingsDialog::setModified);
+    connect(ui->sb_gdxChartMaxCategories, QOverload<int>::of(&QSpinBox::valueChanged), this, &SettingsDialog::setModified);
+    connect(ui->sb_gdxChartMaxSeries, QOverload<int>::of(&QSpinBox::valueChanged), this, &SettingsDialog::setModified);
     connect(ui->rb_decSepStudio, &QRadioButton::toggled, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepLocale, &QRadioButton::toggled, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepCustom, &QRadioButton::toggled, this, &SettingsDialog::setModified);
@@ -327,6 +330,9 @@ void SettingsDialog::loadSettings()
     ui->cb_gdxChartTypeLowDim->setCurrentIndex(qMax(0, ui->cb_gdxChartTypeLowDim->findData(mSettings->toString(skGdxChartTypeLowDim))));
     ui->cb_gdxChartTypeHighDim->setCurrentIndex(qMax(0, ui->cb_gdxChartTypeHighDim->findData(mSettings->toString(skGdxChartTypeHighDim))));
     ui->cb_gdxChartFloating->setChecked(mSettings->toBool(skGdxChartFloating));
+    ui->sb_gdxChartMaxOpen->setValue(mSettings->toInt(skGdxChartMaxOpen));
+    ui->sb_gdxChartMaxCategories->setValue(mSettings->toInt(skGdxChartMaxCategories));
+    ui->sb_gdxChartMaxSeries->setValue(mSettings->toInt(skGdxChartMaxSeries));
     int decimalSeparator = mSettings->toInt(skGdxDecSepCopy);
     switch (decimalSeparator) {
         case 0: ui->rb_decSepStudio->setChecked(true); break;
@@ -511,6 +517,9 @@ void SettingsDialog::saveSettings()
     mSettings->setString(skGdxChartTypeLowDim, ui->cb_gdxChartTypeLowDim->currentData().toString());
     mSettings->setString(skGdxChartTypeHighDim, ui->cb_gdxChartTypeHighDim->currentData().toString());
     mSettings->setBool(skGdxChartFloating, ui->cb_gdxChartFloating->isChecked());
+    mSettings->setInt(skGdxChartMaxOpen, ui->sb_gdxChartMaxOpen->value());
+    mSettings->setInt(skGdxChartMaxCategories, ui->sb_gdxChartMaxCategories->value());
+    mSettings->setInt(skGdxChartMaxSeries, ui->sb_gdxChartMaxSeries->value());
     int decimalSeparator = 0;
     if (ui->rb_decSepStudio->isChecked())
         decimalSeparator = 0;

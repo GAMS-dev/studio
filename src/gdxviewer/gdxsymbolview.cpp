@@ -34,6 +34,7 @@
 #include "labelfilterdialog.h"
 #include "heatmapdelegate.h"
 #include "chartdialog.h"
+#include "gdxviewer.h"
 
 #include <QClipboard>
 #include <QMainWindow>
@@ -169,6 +170,7 @@ GdxSymbolView::GdxSymbolView(QWidget *parent) :
     connect(ui->pbResetSortFilter, &QPushButton::clicked, this, &GdxSymbolView::resetSortFilter);
     connect(ui->pbToggleView, &QPushButton::clicked, this, &GdxSymbolView::toggleView);
     connect(ui->pbChart, &QPushButton::clicked, this, &GdxSymbolView::showChart);
+    connect(ChartTracker::instance(), &ChartTracker::changed, this, &GdxSymbolView::updateChartButton);
 
     connect(ui->pbSearchPrev, &QPushButton::clicked, this, [this](){ onSearch(true); });
     connect(ui->pbSearchForw, &QPushButton::clicked, this, [this](){ onSearch(); });
@@ -219,6 +221,8 @@ GdxSymbolView::GdxSymbolView(QWidget *parent) :
 
 GdxSymbolView::~GdxSymbolView()
 {
+    // deleting the chart notifies the tracker, which must not call back into this view
+    disconnect(ChartTracker::instance(), nullptr, this, nullptr);
     delete mChartDialog;  // dock widget of the main window that refers to ui->tvTableView
     delete mHeatmapDelegate;
     if (mTvModel)
@@ -819,11 +823,17 @@ void GdxSymbolView::updateChartButton()
 {
     bool numeric = mSym && (mSym->type() == GMS_DT_PAR || mSym->type() == GMS_DT_VAR || mSym->type() == GMS_DT_EQU);
     bool enabled = numeric && mSym->isLoaded() && mSym->dim() >= 1 && mTableView;
-    ui->pbChart->setEnabled(enabled);
+    // the chart of this symbol can always be raised, a new one only below the limit
+    const bool limited = !(mChartDialog && mChartDialog->isOpen()) && ChartDialog::limitReached();
+    ui->pbChart->setEnabled(enabled && !limited);
     if (!numeric)
         ui->pbChart->setToolTip("Chart: only available for parameters, variables and equations");
     else if (!mTableView)
         ui->pbChart->setToolTip("Chart: switch to the table view to show its content as chart");
+    else if (limited)
+        ui->pbChart->setToolTip(QString("Chart: the maximum of %1 open charts is reached, close a chart to open another one "
+                                        "(the maximum can be changed in Settings, GDX Viewer)")
+                                .arg(Settings::settings()->toInt(skGdxChartMaxOpen)));
     else
         ui->pbChart->setToolTip("Shows the visible content of the table view as chart");
     if (mChartDialog)
@@ -832,11 +842,19 @@ void GdxSymbolView::updateChartButton()
 
 void GdxSymbolView::showChart()
 {
+    if (!(mChartDialog && mChartDialog->isOpen()) && ChartDialog::limitReached())
+        return;
     if (!mChartDialog) {
         mChartDialog = new ChartDialog(ui->tvTableView, mSym->dim(), qobject_cast<QMainWindow*>(window()));
         mChartDialog->place(Settings::settings()->toBool(skGdxChartFloating));
     }
-    mChartDialog->setWindowTitle("Chart - " + mSym->name());
+    // window title and tab name: the project and the symbol
+    QString project;
+    for (QWidget *w = parentWidget(); w && project.isEmpty(); w = w->parentWidget()) {
+        if (GdxViewer *viewer = qobject_cast<GdxViewer*>(w))
+            project = viewer->projectName();
+    }
+    mChartDialog->setWindowTitle(project.isEmpty() ? mSym->name() : project + " - " + mSym->name());
     mChartDialog->setTableViewActive(mTableView);
     mChartDialog->show();
     mChartDialog->raise();

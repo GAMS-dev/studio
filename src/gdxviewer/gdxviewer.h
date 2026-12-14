@@ -62,6 +62,8 @@ public:
     bool dragInProgress();
     GdxSymbolView *symbolViewByName(QString name);
     QString gdxFile() const;
+    QString projectName() const;
+    void setProjectName(const QString &name);
     GdxViewerState *state() const;
     void readState(const QVariantMap& map);
     void writeState(const QString &location);
@@ -105,6 +107,7 @@ private:
 
     Ui::GdxViewer *ui;
     QString mGdxFile;
+    QString mProjectName;
     QString mSystemDirectory;
     bool mIsInitialized = false;
     bool mHasChanged = false;

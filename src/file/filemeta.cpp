@@ -1396,6 +1396,8 @@ QWidget* FileMeta::createEdit(QWidget *parent, PExProjectNode *project, const QF
         res = ViewHelper::initEditorType(prop);
     } else if (kind() == FileKind::Gdx) {
         gdxviewer::GdxViewer *gdx = new gdxviewer::GdxViewer(location(), CommonPaths::systemDir(), mEncoding, parent);
+        if (project)
+            gdx->setProjectName(project->name());
         res = ViewHelper::initEditorType(gdx);
         QVariantMap states = Settings::settings()->toMap(skGdxStates);
         if (states.contains(location())) {

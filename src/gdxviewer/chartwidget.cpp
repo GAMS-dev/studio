@@ -261,6 +261,7 @@ void ChartWidget::paintEvent(QPaintEvent *event)
     mHitRegions.clear();
     mHitSegments.clear();
     mLegendEntries.clear();
+    mTruncatedLabels.clear();
     mColorBar = QRect();
     mPlot = QRect();
     mHighlightActive = false;
@@ -525,15 +526,15 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
         double c = catPos(i);
         if (c < (horizontal ? plotF.top() : plotF.left()) || c > (horizontal ? plotF.bottom() : plotF.right()))
             continue;   // zoomed out of view
-        QString label = fm.elidedText(mData.categories.at(i), Qt::ElideRight, labelWidth);
+        const QRectF labelRect = horizontal ? QRectF(area.left(), c - fm.height() / 2.0, labelWidth, fm.height())
+                                            : QRectF(c - labelExtent / 2.0, plot.bottom() + 4, labelExtent, fm.height());
+        QString label = elideLabel(fm, mData.categories.at(i), labelWidth, labelRect);
         if (horizontal) {
             painter.drawLine(QPointF(plot.left() - 3, c), QPointF(plot.left(), c));
-            painter.drawText(QRectF(area.left(), c - fm.height() / 2.0, labelWidth, fm.height()),
-                             Qt::AlignRight | Qt::AlignVCenter, label);
+            painter.drawText(labelRect, Qt::AlignRight | Qt::AlignVCenter, label);
         } else {
             painter.drawLine(QPointF(c, plot.bottom()), QPointF(c, plot.bottom() + 3));
-            painter.drawText(QRectF(c - labelExtent / 2.0, plot.bottom() + 4, labelExtent, fm.height()),
-                             Qt::AlignHCenter | Qt::AlignTop, label);
+            painter.drawText(labelRect, Qt::AlignHCenter | Qt::AlignTop, label);
         }
     }
 
@@ -712,8 +713,8 @@ void ChartWidget::paintPie(QPainter &painter, const QRect &area, QStringList &no
         const QRectF cell(pies.left() + col * cellW, pies.top() + row * cellH, cellW, cellH);
         if (titles) {
             painter.setPen(textColor);
-            painter.drawText(QRectF(cell.left(), cell.top(), cell.width(), titleH), Qt::AlignCenter,
-                             fm.elidedText(mData.series.at(s), Qt::ElideRight, int(cell.width())));
+            const QRectF titleRect(cell.left(), cell.top(), cell.width(), titleH);
+            painter.drawText(titleRect, Qt::AlignCenter, elideLabel(fm, mData.series.at(s), int(cell.width()), titleRect));
         }
         const QPointF center(cell.center().x(), cell.top() + titleH + (cell.height() - titleH) / 2);
         const QRectF circle(center.x() - radius, center.y() - radius, 2 * radius, 2 * radius);
@@ -884,6 +885,7 @@ void ChartWidget::paintNet3D(QPainter &painter, const QRect &area)
             QPointF dir = out - edge;
             double x = dir.x() >= 0 ? out.x() : out.x() - w;
             double y = out.y() + (dir.y() >= 0 ? fm.ascent() : 0.0);
+            elideLabel(fm, labels.at(i), 120, QRectF(x, y - fm.ascent(), w, fm.height()));
             painter.drawText(QPointF(x, y), text);
         }
     };
@@ -1194,7 +1196,11 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
     }
     setCursor(is3D() ? Qt::OpenHandCursor : Qt::ArrowCursor);
     int series = -1, category = -1;
-    if (hitAt(pos, series, category)) {
+    const int truncated = truncatedLabelAt(pos);
+    if (truncated >= 0) {
+        QToolTip::showText(event->globalPosition().toPoint(),
+                           QString("<b>%1</b>").arg(mTruncatedLabels.at(truncated).text.toHtmlEscaped()), this);
+    } else if (hitAt(pos, series, category)) {
         QToolTip::showText(event->globalPosition().toPoint(), pointText(series, category), this);
     } else if (is3D() && segmentAt(pos, series, category)) {
         const QString label = series >= 0 ? mData.series.at(series) : mData.categories.at(category);
@@ -1462,6 +1468,27 @@ int ChartWidget::legendEntryAt(const QPoint &pos) const
 {
     for (int i = 0; i < mLegendEntries.size(); ++i) {
         if (mLegendEntries.at(i).rect.contains(pos))
+            return i;
+    }
+    return -1;
+}
+
+QString ChartWidget::elideLabel(const QFontMetrics &fm, const QString &text, int width, const QRectF &rect)
+{
+    // a truncated label shows its full text as tooltip, see mouseMoveEvent. The widths are rounded, elidedText
+    // measures exactly: a label that fits the rounded width isn't elided by a fraction of a pixel
+    if (fm.horizontalAdvance(text) <= width)
+        return text;
+    const QString res = fm.elidedText(text, Qt::ElideRight, width);
+    if (res != text)
+        mTruncatedLabels << TruncatedLabel{rect, text};
+    return res;
+}
+
+int ChartWidget::truncatedLabelAt(const QPointF &pos) const
+{
+    for (int i = 0; i < mTruncatedLabels.size(); ++i) {
+        if (mTruncatedLabels.at(i).rect.contains(pos))
             return i;
     }
     return -1;

@@ -44,6 +44,7 @@
 #include "process/gamslibprocess.h"
 #include "lxiviewer/lxiviewer.h"
 #include "gdxviewer/gdxviewer.h"
+#include "gdxviewer/chartdialog.h"
 #include "editors/sysloglocator.h"
 #include "reference/reference.h"
 #include "editors/abstractsystemlogger.h"
@@ -776,6 +777,7 @@ void MainWindow::initSettingsDialog()
         ui->actionOpenAlternative->setToolTip(COpenAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 2 : 3));
         mFileMetaRepo.completer()->setCasing(CodeCompleterCasing(Settings::settings()->toInt(skEdCompleterCasing)));
         updateMiroEnabled();
+        emit gdxviewer::ChartTracker::instance()->settingsChanged();  // e.g. the maximal number of open charts
     });
 }
 

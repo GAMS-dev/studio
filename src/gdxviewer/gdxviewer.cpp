@@ -639,6 +639,16 @@ QStringList GdxViewer::getEnabledContextActions()
 
 
 
+QString GdxViewer::projectName() const
+{
+    return mProjectName;
+}
+
+void GdxViewer::setProjectName(const QString &name)
+{
+    mProjectName = name;
+}
+
 QString GdxViewer::gdxFile() const
 {
     return mGdxFile;

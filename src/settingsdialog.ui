@@ -36,7 +36,7 @@
       <enum>QTabWidget::TabShape::Rounded</enum>
      </property>
      <property name="currentIndex">
-      <number>1</number>
+      <number>2</number>
      </property>
      <widget class="QWidget" name="tabGeneral">
       <attribute name="title">
@@ -989,75 +989,166 @@
        <item>
         <widget class="QGroupBox" name="gb_gdxCharts">
          <property name="title">
-          <string>Charts</string>
+          <string>Chart defaults</string>
          </property>
          <layout class="QGridLayout" name="gl_gdxCharts">
           <item row="0" column="0">
-            <widget class="QLabel" name="la_gdxChartTypeLowDim">
-             <property name="text">
-              <string>Type for 1-2 dimensions:</string>
-             </property>
-            </widget>
+           <widget class="QLabel" name="la_gdxChartTypeLowDim">
+            <property name="text">
+             <string>Type for 1-2 dimensions:</string>
+            </property>
+           </widget>
           </item>
           <item row="0" column="1">
-            <widget class="QComboBox" name="cb_gdxChartTypeLowDim">
-             <property name="toolTip">
-              <string>Chart type shown first when opening a chart; the last type chosen in a chart window is stored here</string>
-             </property>
-            </widget>
-          </item>
-          <item row="0" column="2">
-            <spacer name="sp_gdxChartFloating">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeType">
-              <enum>QSizePolicy::Policy::Fixed</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>16</width>
-               <height>20</height>
-              </size>
-             </property>
-            </spacer>
-          </item>
-          <item row="0" column="3">
-            <widget class="QCheckBox" name="cb_gdxChartFloating">
-             <property name="toolTip">
-              <string>Open charts as floating windows instead of docking them to the right area of the main window</string>
-             </property>
-             <property name="text">
-              <string>Floating Charts</string>
-             </property>
-            </widget>
-          </item>
-          <item row="0" column="4">
-            <spacer name="sp_gdxChartsStretch">
-             <property name="orientation">
-              <enum>Qt::Orientation::Horizontal</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>40</width>
-               <height>20</height>
-              </size>
-             </property>
-            </spacer>
+           <widget class="QComboBox" name="cb_gdxChartTypeLowDim">
+            <property name="toolTip">
+             <string>Chart type shown first when opening a chart; the last type chosen in a chart window is stored here</string>
+            </property>
+           </widget>
           </item>
           <item row="1" column="0">
-            <widget class="QLabel" name="la_gdxChartTypeHighDim">
-             <property name="text">
-              <string>Type for 3+ dimensions:</string>
-             </property>
-            </widget>
+           <widget class="QLabel" name="la_gdxChartTypeHighDim">
+            <property name="text">
+             <string>Type for 3+ dimensions:</string>
+            </property>
+           </widget>
           </item>
           <item row="1" column="1">
-            <widget class="QComboBox" name="cb_gdxChartTypeHighDim">
-             <property name="toolTip">
-              <string>Chart type shown first when opening a chart; the last type chosen in a chart window is stored here</string>
-             </property>
-            </widget>
+           <widget class="QComboBox" name="cb_gdxChartTypeHighDim">
+            <property name="toolTip">
+             <string>Chart type shown first when opening a chart; the last type chosen in a chart window is stored here</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="2">
+           <spacer name="sp_gdxChartsCol2">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeType">
+             <enum>QSizePolicy::Policy::Fixed</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>16</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item row="0" column="3">
+           <widget class="QLabel" name="la_gdxChartMaxCategories">
+            <property name="text">
+             <string>Maximal rows:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="4">
+           <widget class="QSpinBox" name="sb_gdxChartMaxCategories">
+            <property name="toolTip">
+             <string>The most table rows shown on the x axis (columns if rows and columns are swapped). Further ones are left out with a note below the chart. Large numbers slow down drawing</string>
+            </property>
+            <property name="minimum">
+             <number>10</number>
+            </property>
+            <property name="maximum">
+             <number>100000</number>
+            </property>
+            <property name="singleStep">
+             <number>100</number>
+            </property>
+            <property name="value">
+             <number>2000</number>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="3">
+           <widget class="QLabel" name="la_gdxChartMaxSeries">
+            <property name="text">
+             <string>Maximal columns:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="4">
+           <widget class="QSpinBox" name="sb_gdxChartMaxSeries">
+            <property name="toolTip">
+             <string>The most table columns shown as lines, bars, or pies, or on the y axis of 3D charts (rows if rows and columns are swapped). Further ones are left out with a note below the chart. Large numbers slow down drawing</string>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>1000</number>
+            </property>
+            <property name="singleStep">
+             <number>10</number>
+            </property>
+            <property name="value">
+             <number>100</number>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="5">
+           <spacer name="sp_gdxChartsCol3">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeType">
+             <enum>QSizePolicy::Policy::Fixed</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>16</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item row="0" column="6" colspan="2">
+           <widget class="QCheckBox" name="cb_gdxChartFloating">
+            <property name="toolTip">
+             <string>Open charts as floating windows instead of docking them to the right area of the main window</string>
+            </property>
+            <property name="text">
+             <string>Floating Charts</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="6">
+           <widget class="QLabel" name="la_gdxChartMaxOpen">
+            <property name="text">
+             <string>Maximal open charts:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="7">
+           <widget class="QSpinBox" name="sb_gdxChartMaxOpen">
+            <property name="toolTip">
+             <string>The number of charts that can be open at the same time. If it's reached, the Chart button is disabled until a chart is closed</string>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>100</number>
+            </property>
+            <property name="value">
+             <number>5</number>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="8">
+           <spacer name="sp_gdxChartsStretch">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
           </item>
          </layout>
         </widget>
@@ -1327,14 +1418,6 @@
           <number>4</number>
          </property>
          <widget class="QWidget" name="pageGeneral">
-          <property name="geometry">
-           <rect>
-            <x>0</x>
-            <y>0</y>
-            <width>100</width>
-            <height>30</height>
-           </rect>
-          </property>
           <attribute name="label">
            <string>General colors</string>
           </attribute>
@@ -1354,14 +1437,6 @@
           </layout>
          </widget>
          <widget class="QWidget" name="pageSyntax">
-          <property name="geometry">
-           <rect>
-            <x>0</x>
-            <y>0</y>
-            <width>100</width>
-            <height>30</height>
-           </rect>
-          </property>
           <attribute name="label">
            <string>Syntax colors</string>
           </attribute>
@@ -1384,14 +1459,6 @@
           </layout>
          </widget>
          <widget class="QWidget" name="pageEditor">
-          <property name="geometry">
-           <rect>
-            <x>0</x>
-            <y>0</y>
-            <width>100</width>
-            <height>30</height>
-           </rect>
-          </property>
           <attribute name="label">
            <string>Editor colors</string>
           </attribute>
@@ -1411,14 +1478,6 @@
           </layout>
          </widget>
          <widget class="QWidget" name="pageGradient">
-          <property name="geometry">
-           <rect>
-            <x>0</x>
-            <y>0</y>
-            <width>693</width>
-            <height>415</height>
-           </rect>
-          </property>
           <attribute name="label">
            <string>Gradient colors</string>
           </attribute>
