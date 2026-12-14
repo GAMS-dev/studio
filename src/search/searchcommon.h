@@ -161,27 +161,28 @@ public:
     static void includeFilters(const QStringList &wildcards, QList<QRegularExpression> &includeRegEx);
 
     ///
-    /// \brief Extensions named explicitly by include filters, e.g. "opt" for "*.opt" but nothing for "*.*" or "*.op?".
+    /// \brief True if the include filter selects files explicitly, e.g. "*.opt", "*.op?" or "*.ref", but not a
+    /// filter of wildcards only like "*" or "*.*".
     ///
-    static QStringList explicitExtensions(const QStringList &includeWildcards);
+    static bool isExplicitFilter(const QString &wildcard);
 
     ///
     /// \brief Creates the exclude filters including the default excludes. Text file types that are excluded
-    /// by default (see CExplicitExtensions) are kept if the include filter names their extension. GAMS generated
-    /// text files (see CExplicitGeneratedExtensions) are kept only if they are not ignored as read-only, i.e. for
-    /// search but not for replace.
+    /// by default (see CExplicitExtensions) are kept if there is an explicit include filter (see isExplicitFilter).
+    /// GAMS generated text files (see CExplicitGeneratedExtensions) are kept only if they are not ignored as
+    /// read-only, i.e. for search but not for replace.
     ///
     static void excludeFilters(const QStringList &wildcards, QList<QRegularExpression> &excludeRegEx,
                                const QStringList &includeWildcards = QStringList(), bool ignoreReadOnly = false);
 
     ///
-    /// \brief Extensions of text files that are excluded unless an include filter names them explicitly.
+    /// \brief Extensions of text files that are excluded unless an explicit include filter matches them.
     ///
     static inline const QStringList CExplicitExtensions { "efi", "guc", "opt", "pf", "yaml", "yml" };
 
     ///
-    /// \brief Extensions of GAMS generated text files that are excluded unless an include filter names them
-    /// explicitly. They can be searched but are never replaced.
+    /// \brief Extensions of GAMS generated text files that are excluded unless an explicit include filter matches
+    /// them. They can be searched but are never replaced.
     ///
     static inline const QStringList CExplicitGeneratedExtensions { "ref" };
 

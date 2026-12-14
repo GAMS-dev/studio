@@ -20,6 +20,7 @@
 #include "searchcommon.h"
 
 #include <QFileInfo>
+#include <algorithm>
 
 namespace gams {
 namespace studio {
@@ -187,19 +188,14 @@ void SearchCommon::includeFilters(const QStringList &wildcards,
     }
 }
 
-QStringList SearchCommon::explicitExtensions(const QStringList &includeWildcards)
+bool SearchCommon::isExplicitFilter(const QString &wildcard)
 {
-    QStringList res;
-    for (const QString &wildcard : includeWildcards) {
-        const QString trimmed = wildcard.trimmed();
-        const int dot = trimmed.lastIndexOf('.');
-        if (dot < 0)
-            continue;
-        const QString ext = trimmed.mid(dot + 1).toLower();
-        if (!ext.isEmpty() && !ext.contains('*') && !ext.contains('?'))
-            res << ext;
+    // anything else than wildcards and dots, e.g. "*.opt", "*.op?" or "cplex.*", but not "*" or "*.*"
+    for (const QChar &c : wildcard.trimmed()) {
+        if (c != '*' && c != '?' && c != '.')
+            return true;
     }
-    return res;
+    return false;
 }
 
 void SearchCommon::excludeFilters(const QStringList &wildcards,
@@ -208,15 +204,15 @@ void SearchCommon::excludeFilters(const QStringList &wildcards,
 {
     // binary files are never searched
     QStringList finalWildcards { "*.gdx", "*.zip" };
-    // text files that are only searched if an include filter names their extension, e.g. "*.opt"
-    const QStringList included = explicitExtensions(includeWildcards);
+    // Text files that are only searched if an explicit include filter matches them, e.g. "*.op?" or "*.ref".
+    const bool hasExplicit = std::any_of(includeWildcards.begin(), includeWildcards.end(), isExplicitFilter);
     for (const QString &ext : CExplicitExtensions) {
-        if (!included.contains(ext))
+        if (!hasExplicit)
             finalWildcards << "*." + ext;
     }
     // GAMS generated text files, same as above but never replaced
     for (const QString &ext : CExplicitGeneratedExtensions) {
-        if (ignoreReadOnly || !included.contains(ext))
+        if (ignoreReadOnly || !hasExplicit)
             finalWildcards << "*." + ext;
     }
     finalWildcards << wildcards;

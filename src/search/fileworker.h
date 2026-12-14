@@ -59,7 +59,7 @@ signals:
     void filesCollected(QList<gams::studio::search::SearchFile> files);
 
 private:
-    bool isValidFile(const QString &file, bool skipReadOnly, const QStringList &explicitExtensions);
+    bool isValidFile(const QString &file, bool skipReadOnly, bool explicitlyIncluded);
 
 private:
     Parameters mParameters;
