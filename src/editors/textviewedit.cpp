@@ -297,21 +297,28 @@ void TextViewEdit::contextMenuEvent(QContextMenuEvent *e)
         lastAct = act;
     }
     QAction act("Clear Log", this);
-    QAction hideAct("Hide Solver Output", this);
+    QAction foldAct(this);
     if (mMapper.kind() == AbstractTextMapper::memoryMapper) {
         connect(&act, &QAction::triggered, &mMapper, &AbstractTextMapper::reset);
         menu->addAction(&act);
-        hideAct.setCheckable(true);
-        hideAct.setChecked(static_cast<MemoryMapper&>(mMapper).hideSolverOutput());
-        connect(&hideAct, &QAction::toggled, this, [this](bool hide) {
-            mSettings->setBool(skEdHideSolverOutput, hide);
-            emit hideSolverOutputChanged(hide);
+        // unfold if all solver outputs are folded, otherwise fold them all
+        const bool fold = !static_cast<MemoryMapper&>(mMapper).solverOutputFolded();
+        foldAct.setText(fold ? "Collapse Solver Output" : "Show Solver Output");
+        connect(&foldAct, &QAction::triggered, this, [this, fold]() {
+            mSettings->setBool(skEdHideSolverOutput, fold);
+            emit hideSolverOutputChanged(fold);
         });
-        menu->addAction(&hideAct);
+        menu->addAction(&foldAct);
     }
 
     menu->exec(e->globalPos());
     delete menu;
+}
+
+void TextViewEdit::showLineNrContextMenu(const QPoint &pos)
+{
+    QContextMenuEvent e(QContextMenuEvent::Mouse, QPoint(0, pos.y()), viewport()->mapToGlobal(pos));
+    contextMenuEvent(&e);
 }
 
 void TextViewEdit::recalcWordUnderCursor(bool select)

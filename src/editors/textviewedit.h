@@ -82,6 +82,7 @@ protected:
 
     void keyPressEvent(QKeyEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *e) override;
+    void showLineNrContextMenu(const QPoint &pos) override;
     void recalcWordUnderCursor(bool select = false) override;
     int absoluteBlockNr(const int &localBlockNr) const override;
     int localBlockNr(const int &absoluteBlockNr) const override;

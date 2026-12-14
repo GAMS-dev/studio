@@ -383,6 +383,18 @@ void MemoryMapper::setHideSolverOutput(bool hide)
     newPending(PendingContentChange);
 }
 
+bool MemoryMapper::solverOutputFolded() const
+{
+    bool hasSection = false;
+    for (const Run *run : std::as_const(mRuns)) {
+        for (const Section &section : run->sections) {
+            if (!section.collapsed) return false;
+            hasSection = true;
+        }
+    }
+    return hasSection || mHideSolverOutput;
+}
+
 void MemoryMapper::collapseAll(bool collapse)
 {
     for (Run *run : std::as_const(mRuns)) {

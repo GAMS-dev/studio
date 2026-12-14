@@ -4043,7 +4043,7 @@ void LineNumberArea::mousePressEvent(QMouseEvent *event)
     QPoint pos = event->pos();
     pos.setX(pos.x()-width());
     QMouseEvent e(event->type(), pos, mapToGlobal(pos), event->button(), event->buttons(), event->modifiers());
-    if (mCodeEditor->showFolding() && e.pos().x() > -mCodeEditor->iconSize()) {
+    if (event->button() == Qt::LeftButton && mCodeEditor->showFolding() && e.pos().x() > -mCodeEditor->iconSize()) {
         QTextBlock block = mCodeEditor->cursorForPosition(e.pos()).block();
         block = mCodeEditor->findFoldStart(block);
         if (mCodeEditor->toggleFolding(block)) {
@@ -4094,6 +4094,11 @@ void LineNumberArea::mouseReleaseEvent(QMouseEvent *event)
 void LineNumberArea::wheelEvent(QWheelEvent *event)
 {
     mCodeEditor->wheelEvent(event);
+}
+
+void LineNumberArea::contextMenuEvent(QContextMenuEvent *event)
+{
+    event->accept();
 }
 
 void LineNumberArea::leaveEvent(QEvent *event)

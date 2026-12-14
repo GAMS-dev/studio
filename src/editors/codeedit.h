@@ -171,7 +171,7 @@ protected:
     void profilerPaintEvent(QPaintEvent *event);
     void profilerPaintHeaderEvent(QPaintEvent *event);
 
-    void showLineNrContextMenu(const QPoint &pos);
+    virtual void showLineNrContextMenu(const QPoint &pos);
     virtual QString lineNrText(int blockNr);
     virtual bool showLineNr() const;
     virtual bool showFolding() const;
@@ -429,6 +429,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
     CodeEdit *mCodeEditor;

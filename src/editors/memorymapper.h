@@ -233,6 +233,7 @@ public:
     QString findClosestLst(const int &localLine);
     void setHideSolverOutput(bool hide);
     bool hideSolverOutput() const { return mHideSolverOutput; }
+    bool solverOutputFolded() const;
     FoldInfo foldAt(int displayLine) const;
     int foldHeaderOf(int displayLine) const;
     bool toggleFold(int displayLine);
