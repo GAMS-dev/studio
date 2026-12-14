@@ -53,6 +53,21 @@ public:
     static bool modified(const QWidget *widget);
     static void setModified(QWidget* widget, bool modified);
 
+    ///
+    /// \brief Zoom steps of a Ctrl+wheel event. A mouse wheel notch (120) is one step, the many small deltas a
+    /// touchpad sends are summed up in sum (kept by the widget), otherwise each of them would be a step.
+    /// Inline: it is used by base classes that are also built without viewhelper.cpp, e.g. in unit tests.
+    ///
+    inline static int wheelZoomSteps(int &sum, int angleDelta) {
+        const int notch = 120;
+        if ((sum > 0 && angleDelta < 0) || (sum < 0 && angleDelta > 0))
+            sum = 0;    // changed direction
+        sum += angleDelta;
+        const int res = sum / notch;
+        sum -= res * notch;
+        return res;
+    }
+
     inline static project::ProjectEdit* initEditorType(project::ProjectEdit* w) {
         if(w) w->setProperty("EditorType", int(EditorType::pro));
         return w;

@@ -55,6 +55,7 @@ private:
 private:
     QFont mBaseFont;
     int mZoomFactor = 2;
+    int mWheelZoomSum = 0;  // see ViewHelper::wheelZoomSteps
 };
 
 }

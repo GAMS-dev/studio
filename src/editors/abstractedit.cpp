@@ -22,6 +22,7 @@
 #include "search/searchlocator.h"
 #include "keys.h"
 #include "theme.h"
+#include "viewhelper.h"
 
 #include <QMimeData>
 #include <QTextBlock>
@@ -754,9 +755,8 @@ void AbstractEdit::mouseReleaseEvent(QMouseEvent *e)
 void AbstractEdit::wheelEvent(QWheelEvent *e)
 {
     if (e->modifiers() & Qt::ControlModifier) {
-        const int delta = e->angleDelta().y();
-        if (delta)
-            emit zoomRequest(delta / qAbs(delta));
+        if (const int steps = ViewHelper::wheelZoomSteps(mWheelZoomSum, e->angleDelta().y()))
+            emit zoomRequest(steps);
         e->accept();
         return;
     }

@@ -19,6 +19,7 @@
  */
 #include "abstractview.h"
 #include "logger.h"
+#include "viewhelper.h"
 
 #include <QWheelEvent>
 #include <QTimer>
@@ -59,6 +60,15 @@ void AbstractView::zoomInF(qreal range)
     setFont(f);
 }
 
+qreal AbstractView::headerScale(const QHeaderView *header) const
+{
+    // The column widths are stored relative to the font size of the view, which is changed by zooming. The header
+    // can't be used: it may start with a font of its own (e.g. the smaller header font of the platform) and inherits
+    // the font of the view only after the first zoom, so the widths wouldn't come back when zooming out.
+    const qreal size = font().pointSizeF();
+    return size > 0.0 ? size : header->font().pointSizeF();
+}
+
 void AbstractView::headerRegister(QHeaderView *header)
 {
     if (!header || header->font().pointSizeF() < 0.0) {
@@ -70,7 +80,7 @@ void AbstractView::headerRegister(QHeaderView *header)
         connect(header, &QHeaderView::sectionResized, this, [this, header](int logicalIndex, int oldSize, int newSize)
         { headerStore(header, logicalIndex, oldSize, newSize); });
     }
-    mBaseScale = header->font().pointSizeF();
+    mBaseScale = headerScale(header);
     QAbstractItemView *vport = qobject_cast<QAbstractItemView *>(header->parentWidget());
     if (vport) vport->viewport()->installEventFilter(this);
     HeadersData::iterator it = mHeaders.insert(header, ColumnWidths());
@@ -97,7 +107,7 @@ void AbstractView::headerUpdateAll()
 {
     if (mHeaders.isEmpty()) return;
     HeadersData::iterator it = mHeaders.begin();
-    mBaseScale = it.key()->font().pointSizeF();
+    mBaseScale = headerScale(it.key());
 
     while (it != mHeaders.end()) {
         headerUpdate(it);
@@ -109,8 +119,8 @@ void AbstractView::headerUpdate(HeadersData::iterator &it)
 {
     if (it.key()->orientation() == Qt::Vertical) {
         it.key()->setDefaultSectionSize(int(fontMetrics().height()*TABLE_ROW_HEIGHT));
-    } else if (it.key()->font().pointSizeF() > -0.5) {
-        qreal scale = it.key()->font().pointSizeF();
+    } else if (headerScale(it.key()) > 0.0) {
+        qreal scale = headerScale(it.key());
         while (it.value().count() > it.key()->count()) it.value().removeLast();
         for (int i = 0; i < it.key()->count(); ++i) {
             if (i >= it.value().count()) {
@@ -129,7 +139,7 @@ void AbstractView::headerStore(QHeaderView *header, int logicalIndex, int oldSiz
     HeadersData::iterator it = mHeaders.find(header);
     if (it == mHeaders.end()) return;
 
-    qreal scale = header->font().pointSizeF();
+    qreal scale = headerScale(header);
     while (it.value().count() > it.key()->count()) it.value().removeLast();
     while (it.value().count() < it.key()->count()) it.value() << it.key()->sectionSize(it.value().count()) / scale;
 
@@ -145,10 +155,8 @@ qreal AbstractView::headerCurrentScale() const
 void AbstractView::wheelEvent(QWheelEvent *e)
 {
     if (e->modifiers() & Qt::ControlModifier) {
-        const int delta = e->angleDelta().y();
-        if (delta) {
-            emit zoomRequest(delta / qAbs(delta));
-        }
+        if (const int steps = ViewHelper::wheelZoomSteps(mWheelZoomSum, e->angleDelta().y()))
+            emit zoomRequest(steps);
         e->accept();
         return;
     }

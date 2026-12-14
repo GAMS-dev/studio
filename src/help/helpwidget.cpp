@@ -41,6 +41,7 @@
 #include "helppage.h"
 #include "settings.h"
 #include "theme.h"
+#include "viewhelper.h"
 
 namespace gams {
 namespace studio {
@@ -58,6 +59,12 @@ HelpWidget::HelpWidget(QWidget *parent)
     }
 
     ui->setupUi(this);
+    // the web view renders in a child widget that gets the wheel events: it is watched for Ctrl+wheel zooming
+    ui->webEngineView->installEventFilter(this);
+    for (QObject *child : ui->webEngineView->children()) {
+        if (child->isWidgetType())
+            child->installEventFilter(this);
+    }
     ui->actionHome->setIcon(Theme::icon(":/%1/home"));
 
     ui->webEngineView->showMaximized();
@@ -653,13 +660,30 @@ void HelpWidget::createWebActionTrigger(QWebEnginePage *page, QWebEnginePage::We
     });
 }
 
+bool HelpWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == ui->webEngineView && event->type() == QEvent::ChildAdded) {
+        // the render widget of the web view is created later
+        QObject *child = static_cast<QChildEvent*>(event)->child();
+        if (child->isWidgetType())
+            child->installEventFilter(this);
+    } else if (event->type() == QEvent::Wheel && watched != this) {
+        QWheelEvent *wheel = static_cast<QWheelEvent*>(event);
+        if (wheel->modifiers() & Qt::ControlModifier) {
+            wheelEvent(wheel);
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void HelpWidget::wheelEvent(QWheelEvent* e)
 {
     if (e->modifiers() & Qt::ControlModifier) {
         e->accept();
-        const int delta = e->angleDelta().y();
-        if (delta < 0) zoomOut();
-        else if (delta > 0) zoomIn();
+        const int steps = ViewHelper::wheelZoomSteps(mWheelZoomSum, e->angleDelta().y());
+        for (int i = 0; i < qAbs(steps); ++i)
+            steps > 0 ? zoomIn() : zoomOut();
         return;
     }
     QWidget::wheelEvent(e);

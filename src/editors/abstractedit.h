@@ -150,6 +150,7 @@ protected:
 
 private:
     const LineMarks* mMarks = nullptr;
+    int mWheelZoomSum = 0;  // see ViewHelper::wheelZoomSteps
     QPoint mClickPos;
     QPoint mTipPos;
     QPoint mScrollPos; // to workaround buggy QPlainTextEdit::scrollContentsBy()
