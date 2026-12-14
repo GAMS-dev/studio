@@ -116,6 +116,11 @@ private:
     qint64 mTopByte = 0;
     bool mClickStart = false;
     bool mDragging = false;
+    struct FoldTopRestore {
+        int header = -1;    // the section folded from below its header
+        int topBefore = -1; // the top line before folding, restored on unfolding
+        int topAfter = -1;  // the top line after folding, the restore is skipped if it has changed
+    } mFoldTopRestore;
     QTimer mScrollTimer;
     int mScrollDelta = 0;
     int mHScrollDelta = 0;

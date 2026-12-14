@@ -568,8 +568,11 @@ int TextViewEdit::foldState(int line, bool &folded, int *start, QString *closing
     if (!mm) return 0;
     int res = 0;
     MemoryMapper::FoldInfo fold;
-    if (localLine(logLine(line), true) == line)  // in debug mode only the parsed block shows the fold
+    if (localLine(logLine(line), true) == line) {  // in debug mode only the parsed block shows the fold
         fold = mm->foldAt(logLine(line));
+        if (!fold.isValid() && logLine(line) == mMapper.visibleTopLine())
+            fold = mm->foldAt(mm->foldHeaderOf(logLine(line)));
+    }
     if (fold.isValid()) {
         folded = fold.folded;
         if (start) *start = 0;
@@ -588,10 +591,11 @@ LinePair TextViewEdit::findFoldBlock(int line, bool onlyThisLine) const
 {
     MemoryMapper *mm = memoryMapper();
     if (!mm || line < 0) return LinePair();
-    int header = onlyThisLine ? logLine(line) : mm->foldHeaderOf(logLine(line));
+    int header = mm->foldHeaderOf(logLine(line));
+    if (onlyThisLine && header != logLine(line) && logLine(line) != mMapper.visibleTopLine()) return LinePair();
     MemoryMapper::FoldInfo fold = mm->foldAt(header);
     if (!fold.isValid()) return LinePair();
-    return LinePair(localLine(fold.header), localLine(fold.last, true), true);
+    return LinePair(qMax(0, localLine(fold.header)), localLine(fold.last, true), true);
 }
 
 QTextBlock TextViewEdit::findFoldStart(QTextBlock block) const
@@ -599,7 +603,9 @@ QTextBlock TextViewEdit::findFoldStart(QTextBlock block) const
     MemoryMapper *mm = memoryMapper();
     if (!mm || !block.isValid()) return QTextBlock();
     int header = mm->foldHeaderOf(logLine(block.blockNumber()));
-    if (header < mMapper.visibleTopLine()) return QTextBlock();   // the header is above the visible part
+    if (header < 0) return QTextBlock();
+    // the header is above the visible part: the first line stands for it
+    if (header < mMapper.visibleTopLine()) return document()->firstBlock();
     return document()->findBlockByNumber(localLine(header, true));
 }
 
@@ -609,8 +615,24 @@ bool TextViewEdit::toggleFolding(QTextBlock block)
     if (!mm || !block.isValid()) return false;
     int header = mm->foldHeaderOf(logLine(block.blockNumber()));
     if (header < 0 || !mm->toggleFold(header)) return false;
+    const int top = mMapper.visibleTopLine();
+    FoldTopRestore restore = mFoldTopRestore;
+    mFoldTopRestore = FoldTopRestore();
+    if (mm->foldAt(header).folded) {
+        // a section folded from below its header: show the folded header at the top
+        if (header < top) {
+            mMapper.setVisibleTopLine(header);
+            mFoldTopRestore.header = header;
+            mFoldTopRestore.topBefore = top;
+        }
+    } else if (restore.header == header && restore.topAfter == top) {
+        // unfolded without scrolling in between: back to the top line before folding
+        mMapper.setVisibleTopLine(restore.topBefore);
+    }
     clearFoldMark();
     emit foldingChanged();
+    if (mFoldTopRestore.header >= 0)
+        mFoldTopRestore.topAfter = mMapper.visibleTopLine();
     return true;
 }
 
@@ -618,6 +640,7 @@ void TextViewEdit::foldAll(bool onlyDCO)
 {
     MemoryMapper *mm = memoryMapper();
     if (!mm || onlyDCO) return;
+    mFoldTopRestore = FoldTopRestore();
     mm->collapseAll(true);
     clearFoldMark();
     emit foldingChanged();
@@ -627,6 +650,7 @@ void TextViewEdit::unfoldAll()
 {
     MemoryMapper *mm = memoryMapper();
     if (!mm) return;
+    mFoldTopRestore = FoldTopRestore();
     mm->collapseAll(false);
     clearFoldMark();
     emit foldingChanged();
