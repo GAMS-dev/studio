@@ -251,6 +251,7 @@ private slots:
     void recalcExtraSelections();
     void updateCompleter();
     void updateViewport(const QRect &, int);
+    void updateLineMarkArea();
     void blockEditBlink();
     void checkBlockInsertion();
     void undoCommandAdded();
@@ -392,6 +393,7 @@ private:
     const QString mClosing = ")]}'\""; // and their corresponding partner
     bool mAllowBlockEdit = true;
     int mLnAreaWidth = 0;
+    int mLineMarkBlock = -1;
     LinePair mFoldMark;
     ScrollMarks *mScrollMarks = nullptr;
     QPoint mIncludeLinkLine = QPoint(-1, -1);

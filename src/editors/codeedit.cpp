@@ -87,6 +87,7 @@ CodeEdit::CodeEdit(QWidget *parent)
     connect(this, &CodeEdit::textChanged, this, &CodeEdit::recalcExtraSelections);
     connect(this, &CodeEdit::textChanged, this, &CodeEdit::handleTextChanged);
     connect(this, &CodeEdit::cursorPositionChanged, this, &CodeEdit::updateCompleter);
+    connect(this, &CodeEdit::cursorPositionChanged, this, &CodeEdit::updateLineMarkArea);
     connect(document(), &QTextDocument::undoCommandAdded, this, &CodeEdit::undoCommandAdded);
 
     setMouseTracking(true);
@@ -212,6 +213,22 @@ void CodeEdit::updateViewportSize()
             mLnAreaWidth = viewportMargins().left();
         }
     });
+}
+
+void CodeEdit::updateLineMarkArea()
+{
+    // The current line mark in the line number area covers all rows of a wrapped line, but the viewport only updates
+    // the row of the cursor. So the whole previous and new block are repainted.
+    const QTextBlock block = textCursor().block();
+    if (!mLineNumberArea || block.blockNumber() == mLineMarkBlock) return;
+    const QTextBlock blocks[2] = { document()->findBlockByNumber(mLineMarkBlock), block };
+    for (const QTextBlock &b : blocks) {
+        if (b.isValid() && b.isVisible() && b.layout() && b.layout()->lineCount() > 1) {
+            const QRect r = blockBoundingGeometry(b).translated(contentOffset()).toAlignedRect();
+            mLineNumberArea->update(0, r.top(), mLineNumberArea->width(), r.height());
+        }
+    }
+    mLineMarkBlock = block.blockNumber();
 }
 
 void CodeEdit::updateViewport(const QRect &rect, int dy)
