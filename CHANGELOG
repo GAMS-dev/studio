@@ -1,6 +1,7 @@
 Version 1.26.2  *
 ==================
 - Upgrade to Qt 6.12.1
+- Avoid false crash reports when exiting Studio indirectly, e.g. logout while Studio is still open.
 
 Version 1.26.1
 ==================
