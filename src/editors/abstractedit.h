@@ -132,6 +132,8 @@ protected:
     virtual int topVisibleLine();
     virtual int textColumnOffset() const { return 0; }
     virtual void extraSelCurrentLine(QList<QTextEdit::ExtraSelection>& selections);
+    static void appendBlockSelection(QList<QTextEdit::ExtraSelection>& selections,
+                                     QTextEdit::ExtraSelection selection, const QTextBlock &block);
     virtual void extraSelMarks(QList<QTextEdit::ExtraSelection> &selections);
     virtual void extraSelLineMarks(QList<QTextEdit::ExtraSelection>& selections) { Q_UNUSED(selections) }
     virtual void extraSelSearchSelection(QList<QTextEdit::ExtraSelection>& selections);

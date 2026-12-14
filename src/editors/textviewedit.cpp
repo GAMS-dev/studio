@@ -382,8 +382,7 @@ void TextViewEdit::extraSelLineMarks(QList<QTextEdit::ExtraSelection> &selection
             QTextEdit::ExtraSelection selection;
             selection.format.setBackground(toColor(Theme::Edit_logRemoteBk));
             selection.format.setProperty(QTextFormat::FullWidthSelection, true);
-            selection.cursor = QTextCursor(block);
-            selections.append(selection);
+            appendBlockSelection(selections, selection, block);
         }
         block = block.next();
         ++i;

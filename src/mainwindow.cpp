@@ -579,8 +579,8 @@ QWidget *MainWindow::editActionWidget()
 bool MainWindow::lineWrapping(QWidget *widget, bool *canWrap) const
 {
     // the line wrapping of the editor or text view, the Edit menu switches only this one
-    if (canWrap) *canWrap = widget && widget != mSyslog; // the system log always wraps its lines
-    if (widget && widget == mSyslog) return true;
+    if (canWrap) *canWrap = widget && widget != mSyslog;
+    if (widget && widget == mSyslog) return mSyslog->lineWrapMode() != QPlainTextEdit::NoWrap;
     if (TextView *tv = ViewHelper::toTextView(widget))
         return tv->edit()->lineWrapMode() != QPlainTextEdit::NoWrap;
     if (AbstractEdit *edit = ViewHelper::toAbstractEdit(widget))
@@ -6629,7 +6629,6 @@ void MainWindow::updateEditorLineWrapping()
     for (int i = 0; i < editList.size(); i++) {
         if (AbstractEdit* ed = ViewHelper::toAbstractEdit(editList.at(i))) {
             emit ed->blockCountChanged(0); // force redraw for line number area
-            // the system log always wraps its lines
             if (editorChanged && ViewHelper::editorType(ed) != EditorType::syslog)
                 ed->setLineWrapMode(wrapModeEditor);
         }

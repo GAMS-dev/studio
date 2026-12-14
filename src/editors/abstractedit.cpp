@@ -185,10 +185,19 @@ void AbstractEdit::extraSelCurrentLine(QList<QTextEdit::ExtraSelection> &selecti
     QTextEdit::ExtraSelection selection;
     selection.format.setBackground(toColor(Theme::Edit_currentLineBg));
     selection.format.setProperty(QTextFormat::FullWidthSelection, true);
-    selection.cursor = textCursor();
-    selection.cursor.movePosition(QTextCursor::StartOfBlock);
-    selection.cursor.clearSelection();
+    appendBlockSelection(selections, selection, textCursor().block());
+}
+
+void AbstractEdit::appendBlockSelection(QList<QTextEdit::ExtraSelection> &selections,
+                                        QTextEdit::ExtraSelection selection, const QTextBlock &block)
+{
+    selection.cursor = QTextCursor(block);
+    selection.cursor.movePosition(QTextCursor::EndOfBlock);
     selections.append(selection);
+    if (block.layout() && block.layout()->lineCount() > 1) {
+        selection.cursor.movePosition(QTextCursor::StartOfBlock, QTextCursor::KeepAnchor);
+        selections.append(selection);
+    }
 }
 
 void AbstractEdit::extraSelMarks(QList<QTextEdit::ExtraSelection> &selections)

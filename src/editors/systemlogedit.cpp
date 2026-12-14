@@ -126,6 +126,13 @@ void SystemLogEdit::contextMenuEvent(QContextMenuEvent *e)
     QAction act("Clear Log", this);
     connect(&act, &QAction::triggered, this, &SystemLogEdit::clear);
     menu->addAction(&act);
+    QAction wrapAct("Line Wrapping", this);
+    wrapAct.setCheckable(true);
+    wrapAct.setChecked(lineWrapMode() != QPlainTextEdit::NoWrap);
+    connect(&wrapAct, &QAction::toggled, this, [this](bool wrap) {
+        setLineWrapMode(wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    });
+    menu->addAction(&wrapAct);
     menu->exec(e->globalPos());
     delete menu;
 }
