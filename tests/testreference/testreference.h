@@ -29,6 +29,8 @@ class TestReference : public QObject
 private slots:
     void testRefrenceHighlight_data();
     void testRefrenceHighlight();
+    void testExportToCsv();
+    void testExportToCsvInvalid();
 
 };
 

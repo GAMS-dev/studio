@@ -19,8 +19,12 @@
  */
 #include "testreference.h"
 #include "reference/referencedatatype.h"
+#include "reference/reference.h"
+
+#include <QTemporaryDir>
 
 using gams::studio::reference::ReferenceDataType;
+using gams::studio::reference::Reference;
 
 void TestReference::testRefrenceHighlight_data()
 {
@@ -104,5 +108,63 @@ void TestReference::testRefrenceHighlight()
     }
 }
 
+void TestReference::testExportToCsv()
+{
+    // reference file of:
+    //   Set i 'plants, east' / a, b /;
+    //   Parameter p(i) 'say "hi"';
+    //   p(i) = 1;
+    //   display p;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QString refFile = dir.filePath("m.ref");
+    QFile ref(refFile);
+    QVERIFY(ref.open(QFile::WriteOnly | QFile::Text));
+    ref.write("1 138 i SETS declared 1 1 6 0 1 /model/m.gms\n"
+              "2 138 i SETS defined 1 1 22 0 1 /model/m.gms\n"
+              "3 139 p PARAMETERS declared 2 2 12 0 1 /model/m.gms\n"
+              "4 138 i SETS ref 2 2 14 0 1 /model/m.gms\n"
+              "5 138 i SETS control 3 3 5 0 1 /model/m.gms\n"
+              "6 139 p PARAMETERS assigned 3 3 9 0 1 /model/m.gms\n"
+              "7 139 p PARAMETERS ref 4 4 10 0 1 /model/m.gms\n"
+              "0 2 size of symboltable\n"
+              "138 i 2 SET 1 2 0 plants, east\n"
+              "139 p 4 PARAM 1 0 138 say \"hi\"\n"
+              "0 1 size of input files\n"
+              "1 1 INPUT      0 0 /model/m.gms\n");
+    ref.close();
+
+    Reference reference(refFile, "UTF-8");
+    QCOMPARE(reference.state(), Reference::SuccessfullyLoaded);
+    QString csvFile = dir.filePath("m.csv");
+    QString error;
+    QVERIFY2(reference.exportToCsv(csvFile, error), qPrintable(error));
+
+    QFile csv(csvFile);
+    QVERIFY(csv.open(QFile::ReadOnly | QFile::Text));
+    QStringList lines = QString::fromUtf8(csv.readAll()).split('\n', Qt::SkipEmptyParts);
+    QStringList expected {
+        "Entry,Name,Type,Dim,Domain,Text,Reference,Location,Line,Column",
+        "138,i,Set,1,(*),\"plants, east\",Declared,/model/m.gms,1,6",
+        "138,i,Set,1,(*),\"plants, east\",Defined,/model/m.gms,1,22",
+        "138,i,Set,1,(*),\"plants, east\",Controlled,/model/m.gms,3,5",
+        "138,i,Set,1,(*),\"plants, east\",Referenced,/model/m.gms,2,14",
+        "139,p,Parameter,1,(i),\"say \"\"hi\"\"\",Declared,/model/m.gms,2,12",
+        "139,p,Parameter,1,(i),\"say \"\"hi\"\"\",Assigned,/model/m.gms,3,9",
+        "139,p,Parameter,1,(i),\"say \"\"hi\"\"\",Referenced,/model/m.gms,4,10",
+    };
+    QCOMPARE(lines, expected);
+}
+
+void TestReference::testExportToCsvInvalid()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    Reference reference(dir.filePath("missing.ref"), "UTF-8");
+    QString error;
+    QVERIFY(!reference.exportToCsv(dir.filePath("missing.csv"), error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(!QFile::exists(dir.filePath("missing.csv")));
+}
 
 QTEST_MAIN(TestReference)

@@ -65,6 +65,7 @@ signals:
                        gams::studio::FileKind projectOnly = gams::studio::FileKind::None);
     void openTerminal(const QString& workingDir);
     void openGdxDiffDialog(QString workingDirectory, QString input1, QString input2="");
+    void exportRefToCsv(const QString &refFile);
     void resetGdxStates(const QStringList &files);
     void getCurrentFileOpenFilter(QString *&currentFilter);
 
@@ -87,6 +88,7 @@ private slots:
     void onAddNewSolverOptionFile(const QString &solverName);
     void onOpenTerminal();
     void onGdxDiff();
+    void onRefCsv();
     void onGdxReset();
     void onOpenFileLoc();
     void onOpenFile();

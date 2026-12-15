@@ -143,6 +143,61 @@ QList<QString> Reference::symbolNameList() const
     return mSymbolNameMap.keys();
 }
 
+static QString csvField(const QString &value)
+{
+    if (!value.contains(',') && !value.contains('"') && !value.contains('\n') && !value.contains('\r'))
+        return value;
+    QString res = value;
+    return '"' + res.replace('"', "\"\"") + '"';
+}
+
+bool Reference::exportToCsv(const QString &csvFile, QString &error)
+{
+    if (mState != SuccessfullyLoaded) {
+        error = "The reference file could not be loaded";
+        return false;
+    }
+    QFile file(csvFile);
+    if (!file.open(QFile::WriteOnly | QFile::Truncate | QFile::Text)) {
+        error = file.errorString();
+        return false;
+    }
+    QTextStream out(&file);
+    out << "Entry,Name,Type,Dim,Domain,Text,Reference,Location,Line,Column\n";
+    for (SymbolReferenceItem *item : std::as_const(mReference)) {
+        QStringList domain;
+        const QList<SymbolId> domainIds = item->domain();
+        for (SymbolId id : domainIds) {
+            SymbolReferenceItem *dom = findReferenceFromId(id);
+            domain << (dom ? dom->name() : "*");
+        }
+        QString symbol = QString::number(item->id()) + ',' + csvField(item->name()) + ','
+                         + csvField(SymbolDataType::from(item->type()).name()) + ','
+                         + QString::number(item->dimension()) + ','
+                         + csvField(domain.isEmpty() ? QString() : '(' + domain.join(',') + ')') + ','
+                         + csvField(item->explanatoryText());
+        const QList<QList<ReferenceItem*>> refLists = { item->declare(), item->define(), item->assign(),
+                                                        item->implicitAssign(), item->control(),
+                                                        item->reference(), item->index() };
+        bool hasRef = false;
+        for (const QList<ReferenceItem*> &refs : refLists) {
+            for (const ReferenceItem *ref : refs) {
+                hasRef = true;
+                out << symbol << ',' << csvField(ReferenceDataType::from(ref->referenceType).name()) << ','
+                    << csvField(ref->location) << ',' << ref->lineNumber << ',' << ref->columnNumber << '\n';
+            }
+        }
+        if (!hasRef)
+            out << symbol << ",,,,\n";
+    }
+    out.flush();
+    if (file.error() != QFile::NoError) {
+        error = file.errorString();
+        return false;
+    }
+    return true;
+}
+
 QString Reference::getFileLocation() const
 {
     return mReferenceFile;

@@ -45,6 +45,7 @@
 #include "lxiviewer/lxiviewer.h"
 #include "gdxviewer/gdxviewer.h"
 #include "editors/sysloglocator.h"
+#include "reference/reference.h"
 #include "editors/abstractsystemlogger.h"
 #include "logger.h"
 #include "editors/navigationhistorylocator.h"
@@ -359,6 +360,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&mProjectContextMenu, &ProjectContextMenu::collapseAll, this, &MainWindow::on_collapseAll);
     connect(&mProjectContextMenu, &ProjectContextMenu::openTerminal, this, &MainWindow::actionTerminalTriggered);
     connect(&mProjectContextMenu, &ProjectContextMenu::openGdxDiffDialog, this, &MainWindow::actionGDX_Diff_triggered);
+    connect(&mProjectContextMenu, &ProjectContextMenu::exportRefToCsv, this, &MainWindow::exportReferenceToCsv);
     connect(&mProjectContextMenu, &ProjectContextMenu::resetGdxStates, this, &MainWindow::actionResetGdxStates);
 
     ui->mainTabs->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -3828,6 +3830,25 @@ void MainWindow::on_actionGDX_Diff_triggered()
 {
     QString path = currentPath(opFile);
     actionGDX_Diff_triggered(path);
+}
+
+void MainWindow::exportReferenceToCsv(const QString &refFile)
+{
+    QFileInfo fi(refFile);
+    QString csvFile = QFileDialog::getSaveFileName(this, "Export Reference File to CSV",
+                                                   fi.path() + '/' + fi.completeBaseName() + ".csv",
+                                                   "CSV files (*.csv);;All files (*.*)");
+    if (csvFile.isEmpty()) return;
+    FileMeta *fm = mFileMetaRepo.fileMeta(refFile);
+    QString encoding = fm && !fm->encoding().isEmpty() ? fm->encoding() : QString("UTF-8");
+    reference::Reference reference(refFile, encoding);
+    QString error;
+    if (!reference.exportToCsv(csvFile, error)) {
+        QMessageBox::warning(this, "Export to CSV", QString("Could not export %1:\n%2").arg(QDir::toNativeSeparators(refFile), error));
+        return;
+    }
+    SysLogLocator::systemLog()->append(QString("Exported %1 to %2").arg(QDir::toNativeSeparators(refFile),
+                                                                        QDir::toNativeSeparators(csvFile)), LogMsgType::Info);
 }
 
 void MainWindow::actionGDX_Diff_triggered(const QString &workingDirectory, const QString &input1, const QString &input2)

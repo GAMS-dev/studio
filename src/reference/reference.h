@@ -172,6 +172,14 @@ public:
     ///
     void filterFileUsedReference();
 
+    ///
+    /// \brief Export all symbols and their references to a CSV file, one row per reference.
+    /// \param csvFile the file to write.
+    /// \param error receives the reason if the export failed.
+    /// \return <c>true</c> if the file has been written; otherwise <c>false</c>.
+    ///
+    bool exportToCsv(const QString &csvFile, QString &error);
+
 signals:
     ///
     /// \brief Signal emitted when loading the reference file has just been started.

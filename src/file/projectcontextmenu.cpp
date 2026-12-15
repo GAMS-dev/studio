@@ -63,6 +63,7 @@ enum ContextAction {
     actOpenTerminal,
     actGdxDiff,
     actGdxReset,
+    actRefCsv,
     actSep7,
     actProjectNew,
     actProjectOpen,
@@ -87,6 +88,7 @@ ProjectContextMenu::ProjectContextMenu()
     mActions.insert(actOpenTerminal, addAction("&Open Terminal", this, &ProjectContextMenu::onOpenTerminal));
     mActions.insert(actGdxDiff, addAction("&Open in GDX Diff", this, &ProjectContextMenu::onGdxDiff));
     mActions.insert(actGdxReset, addAction("&Reset GDX State", this, &ProjectContextMenu::onGdxReset));
+    mActions.insert(actRefCsv, addAction("Export to &CSV File...", this, &ProjectContextMenu::onRefCsv));
     mActions.insert(actLogTab, addAction("&Open Log Tab", this, &ProjectContextMenu::onOpenLog));
     mActions.insert(actOpenEfi, addAction("Create &EFI File", this, &ProjectContextMenu::onOpenEfi));
 
@@ -295,6 +297,10 @@ void ProjectContextMenu::initialize(const QList<PExAbstractNode *> &selected, PE
     mActions[actGdxDiff]->setVisible(isOpenableWithGdxDiff);
 
     mActions[actGdxReset]->setVisible(hasGdx);
+
+    bool isRefFile = single && fileNode && fileNode->file()->kind() == FileKind::Ref;
+    mActions[actRefCsv]->setEnabled(isRefFile);
+    mActions[actRefCsv]->setVisible(isRefFile);
     mActions[actGdxReset]->setText(QString(hasOpenGdx ? "Close and " : "") + "&Reset GDX State");
 
     mActions[actOpen]->setEnabled(isOpenable);
@@ -583,6 +589,13 @@ void ProjectContextMenu::onGdxDiff()
         emit openGdxDiffDialog(workingDir, mNodes.first()->toFile()->location());
     else if (mNodes.size() == 2)
         emit openGdxDiffDialog(workingDir, mNodes.first()->toFile()->location(), mNodes.last()->toFile()->location());
+}
+
+void ProjectContextMenu::onRefCsv()
+{
+    PExFileNode *fileNode = mNodes.isEmpty() ? nullptr : mNodes.first()->toFile();
+    if (fileNode && fileNode->file()->kind() == FileKind::Ref)
+        emit exportRefToCsv(fileNode->location());
 }
 
 void ProjectContextMenu::onGdxReset()
