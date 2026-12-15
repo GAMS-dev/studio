@@ -329,6 +329,7 @@ QHash<SettingsKey, Settings::KeyData> Settings::generateKeys()
     safelyAdd(res, skReleaseOverviewVersion, scSys, {"releaseOverviewVersion"}, 0);
     safelyAdd(res, skHighestGamsUsed, scSys, {"gams", "highestGamsUsed"}, 0);
     safelyAdd(res, skSystemDirectory, scSys, {"gams", "systemDirectory"}, QString());
+    safelyAdd(res, skRefTypeListFolded, scSys, {"referenceViewer","typeListFolded"}, false);
 
     // user model library directory
     safelyAdd(res, skUserModelLibraryDir, scUser, {"userModelLibraryDir"}, CommonPaths::userModelLibraryDir());

@@ -80,6 +80,7 @@ enum SettingsKey {
     skReleaseOverviewVersion,
     skHighestGamsUsed,
     skSystemDirectory,
+    skRefTypeListFolded,
 
     // settings of help page
     skHelpBookmarks,

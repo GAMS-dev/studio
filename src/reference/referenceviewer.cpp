@@ -37,6 +37,7 @@
 #include "editors/abstractsystemlogger.h"
 #include "editors/sysloglocator.h"
 #include "theme.h"
+#include "settings.h"
 
 namespace gams {
 namespace studio {
@@ -194,7 +195,7 @@ ReferenceViewer::ReferenceViewer(const QString &referenceFile, const QString &en
         else if (FileReferenceWidget *w = toFileUsedReferenceWidget(ui->stackedWidget->widget(i)))
             addNavBar(w->filterWidget());
     }
-    setNavFolded(false);
+    setNavFolded(Settings::settings()->toBool(skRefTypeListFolded));
 
     connect(mReference.data(), &Reference::reloadFiledUsedTabFinished, this, &ReferenceViewer::updateFileUsedTabText);
     connect(mReference.data(), &Reference::loadFinished, this, &ReferenceViewer::updateView);
@@ -322,7 +323,10 @@ void ReferenceViewer::addNavBar(QWidget *filter)
     bar.combo->hide();
     layout->insertLayout(pos, bar.grid);
 
-    connect(bar.fold, &QToolButton::clicked, this, [this]() { setNavFolded(!mNavFolded); });
+    connect(bar.fold, &QToolButton::clicked, this, [this]() {
+        setNavFolded(!mNavFolded);
+        Settings::settings()->setBool(skRefTypeListFolded, mNavFolded);
+    });
     connect(bar.combo, &QComboBox::currentIndexChanged, this, [this](int index) {
         if (index >= 0 && index != ui->stackedWidget->currentIndex())
             setCurrentViewerIndex(index);
