@@ -1,6 +1,7 @@
 Version 1.26.2  *
 ==================
 - Upgrade to Qt 6.12.1
+- Solver output in the process log can be folded at the `--- Executing <solver>` line. "Collapse/Show Solver Output" in the context menu collapses or shows all solver output by default.
 
 Version 1.26.1
 ==================
