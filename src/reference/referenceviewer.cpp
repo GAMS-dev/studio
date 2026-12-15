@@ -23,6 +23,9 @@
 #include <QWheelEvent>
 #include <QStandardItemModel>
 #include <QPainter>
+#include <QToolButton>
+#include <QComboBox>
+#include <QGridLayout>
 
 #include "referenceviewer.h"
 #include "logger.h"
@@ -123,7 +126,6 @@ ReferenceViewer::ReferenceViewer(const QString &referenceFile, const QString &en
     }
 
     ui->listView->setModel(mNavModel);
-    // ui->comboBox->setModel(mNavModel);   // TODO(JM) prepared for later enhancement
 
     SymbolReferenceWidget* allSymbolsRefWidget = initViewerType(new SymbolReferenceWidget(mReference.data(), SymbolDataType::Unknown, this));
     ui->stackedWidget->addWidget(allSymbolsRefWidget);
@@ -186,6 +188,14 @@ ReferenceViewer::ReferenceViewer(const QString &referenceFile, const QString &en
         headerRegister(header);
     }
 
+    for (int i = 0; i < ui->stackedWidget->count(); ++i) {
+        if (SymbolReferenceWidget *w = toSymbolReferenceWidget(ui->stackedWidget->widget(i)))
+            addNavBar(w->filterWidget());
+        else if (FileReferenceWidget *w = toFileUsedReferenceWidget(ui->stackedWidget->widget(i)))
+            addNavBar(w->filterWidget());
+    }
+    setNavFolded(false);
+
     connect(mReference.data(), &Reference::reloadFiledUsedTabFinished, this, &ReferenceViewer::updateFileUsedTabText);
     connect(mReference.data(), &Reference::loadFinished, this, &ReferenceViewer::updateView);
     if (problemLoaded) {
@@ -195,9 +205,6 @@ ReferenceViewer::ReferenceViewer(const QString &referenceFile, const QString &en
     connect(ui->listView->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex &current) {
         if (current.isValid()) setCurrentViewerIndex(current.row());
     });
-
-    // TODO(JM) prepared for later enhancement
-    // connect(ui->comboBox, &QComboBox::currentIndexChanged, this, &ReferenceViewer::setCurrentViewerIndex);
 }
 
 ReferenceViewer::~ReferenceViewer()
@@ -261,11 +268,6 @@ void ReferenceViewer::setCurrentViewerIndex(int index)
         ui->listView->setCurrentIndex(mNavModel->index(index, 0));
     }
 
-    // if (ui->comboBox->currentIndex() != index) {
-    //     QSignalBlocker blocker(ui->comboBox);
-    //     ui->comboBox->setCurrentIndex(index);
-    // }
-
     ui->stackedWidget->setCurrentIndex(index);
     selectStackedIndex(index);
 }
@@ -273,6 +275,12 @@ void ReferenceViewer::setCurrentViewerIndex(int index)
 void ReferenceViewer::selectStackedIndex(int index)
 {
     ui->stackedWidget->setCurrentIndex(index);
+    for (const NavBar &bar : std::as_const(mNavBars)) {
+        if (bar.combo->currentIndex() != index) {
+            QSignalBlocker blocker(bar.combo);
+            bar.combo->setCurrentIndex(index);
+        }
+    }
     SymbolReferenceWidget* refWidget = toSymbolReferenceWidget(ui->stackedWidget->widget(index));
     if (refWidget) {
         if (!refWidget->isModelLoaded())
@@ -288,6 +296,64 @@ void ReferenceViewer::selectStackedIndex(int index)
             fileUsedWidget->setFocus();
         }
     }
+}
+
+void ReferenceViewer::addNavBar(QWidget *filter)
+{
+    // replaces the filter in its layout by a grid that holds the fold button, the combobox and the filter
+    QWidget *parent = filter ? filter->parentWidget() : nullptr;
+    QBoxLayout *layout = parent ? qobject_cast<QBoxLayout*>(parent->layout()) : nullptr;
+    int pos = layout ? layout->indexOf(filter) : -1;
+    if (pos < 0) return;
+    layout->removeWidget(filter);
+
+    NavBar bar;
+    bar.filter = filter;
+    bar.grid = new QGridLayout();
+    bar.grid->setContentsMargins(0, 0, 0, 0);
+    bar.grid->setSpacing(layout->spacing() < 0 ? 4 : layout->spacing());
+    bar.grid->setColumnStretch(1, 1);
+    bar.fold = new QToolButton(parent);
+    bar.fold->setAutoRaise(true);
+    bar.combo = new QComboBox(parent);
+    bar.combo->setModel(mNavModel);
+    bar.combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    bar.combo->setToolTip("Select the type of symbols to show");
+    bar.combo->hide();
+    layout->insertLayout(pos, bar.grid);
+
+    connect(bar.fold, &QToolButton::clicked, this, [this]() { setNavFolded(!mNavFolded); });
+    connect(bar.combo, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (index >= 0 && index != ui->stackedWidget->currentIndex())
+            setCurrentViewerIndex(index);
+    });
+    mNavBars << bar;
+}
+
+void ReferenceViewer::layoutNavBar(const NavBar &bar)
+{
+    bar.grid->removeWidget(bar.fold);
+    bar.grid->removeWidget(bar.combo);
+    bar.grid->removeWidget(bar.filter);
+    bar.grid->addWidget(bar.fold, 0, 0);
+    if (mNavFolded) {
+        // the filter moves below the fold button and the combobox
+        bar.grid->addWidget(bar.combo, 0, 1);
+        bar.grid->addWidget(bar.filter, 1, 0, 1, 2);
+    } else {
+        bar.grid->addWidget(bar.filter, 0, 1);
+    }
+    bar.combo->setVisible(mNavFolded);
+    bar.fold->setIcon(Theme::icon(mNavFolded ? ":/%1/triangles-out" : ":/%1/triangles-in"));
+    bar.fold->setToolTip(mNavFolded ? "Show the list of symbol types" : "Hide the list of symbol types");
+}
+
+void ReferenceViewer::setNavFolded(bool folded)
+{
+    mNavFolded = folded;
+    ui->listView->setVisible(!folded);
+    for (const NavBar &bar : std::as_const(mNavBars))
+        layoutNavBar(bar);
 }
 
 void ReferenceViewer::updateTabs()

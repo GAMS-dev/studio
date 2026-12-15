@@ -34,6 +34,9 @@ namespace Ui {
 class ReferenceViewer;
 }
 class QStandardItemModel;
+class QToolButton;
+class QComboBox;
+class QGridLayout;
 
 namespace gams {
 namespace studio {
@@ -78,6 +81,20 @@ protected:
     void selectStackedIndex(int index);
     void updateTabs();
 
+private: // types
+    /// The fold button and the type combobox placed before the filter of a page
+    struct NavBar {
+        QToolButton *fold = nullptr;
+        QComboBox *combo = nullptr;
+        QGridLayout *grid = nullptr;
+        QWidget *filter = nullptr;
+    };
+
+private: // methods
+    void addNavBar(QWidget *filter);
+    void layoutNavBar(const NavBar &bar);
+    void setNavFolded(bool folded);
+
 private:
     Ui::ReferenceViewer *ui;
     QString mEncodingName;
@@ -85,6 +102,8 @@ private:
     QScopedPointer<ReferenceTabStyle> mTabDelegate;
     QModelIndex lastHoverIndex;
     QStandardItemModel *mNavModel = nullptr;
+    QList<NavBar> mNavBars;
+    bool mNavFolded = false;
 };
 
 } // namespace reference

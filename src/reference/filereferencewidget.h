@@ -49,6 +49,7 @@ public:
     bool isModelLoaded() const;
 
     bool isViewCompact();
+    QWidget *filterWidget() const;
 
     void activateFilter();
     void deActivateFilter();

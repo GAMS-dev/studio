@@ -49,6 +49,7 @@ public:
     explicit SymbolReferenceWidget(Reference* ref, SymbolDataType::SymbolType type, ReferenceViewer *parent = nullptr);
     ~SymbolReferenceWidget() override;
     void selectSearchField() const;
+    QWidget *filterWidget() const;
     QList<QHeaderView*> headers();
     bool isModelLoaded() const;
 

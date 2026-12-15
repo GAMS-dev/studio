@@ -149,6 +149,8 @@
         <file alias="triangle-down">solid/triangle-down.svg</file>
         <file alias="triangle-left">solid/triangle-left.svg</file>
         <file alias="triangle-right">solid/triangle-right.svg</file>
+        <file alias="triangles-in">solid/triangles-in.svg</file>
+        <file alias="triangles-out">solid/triangles-out.svg</file>
         <file alias="truck">solid/truck.svg</file>
         <file alias="undo">solid/undo.svg</file>
         <file alias="update">solid/update.svg</file>

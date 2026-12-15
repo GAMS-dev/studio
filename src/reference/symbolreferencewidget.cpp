@@ -108,6 +108,11 @@ SymbolReferenceWidget::~SymbolReferenceWidget()
     delete mReferenceTreeModel;
 }
 
+QWidget *SymbolReferenceWidget::filterWidget() const
+{
+    return ui->symbolSearchLineEdit;
+}
+
 void SymbolReferenceWidget::selectSearchField() const
 {
     ui->symbolSearchLineEdit->setFocus();

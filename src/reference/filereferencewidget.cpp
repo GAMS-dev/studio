@@ -91,6 +91,11 @@ bool FileReferenceWidget::isModelLoaded() const
     return mFileUsedModel->isModelLoaded();
 }
 
+QWidget *FileReferenceWidget::filterWidget() const
+{
+    return ui->showFileOnceCheckBox;
+}
+
 bool FileReferenceWidget::isViewCompact()
 {
     return (ui->showFileOnceCheckBox->checkState()==Qt::Checked);
@@ -269,5 +274,3 @@ ReferenceItem FileReferenceWidget::referenceItem(int id)
 } // namespace reference
 } // namespace studio
 } // namespace gams
-
-
