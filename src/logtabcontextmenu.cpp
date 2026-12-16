@@ -93,7 +93,7 @@ void LogTabContextMenu::exportLog()
 void LogTabContextMenu::setTabIndex(int tab)
 {
     mTabIndex = tab;
-    mActions.value(actCloseAllExceptVisible)->setEnabled(mParent->mainTabs()->count() > 1);
+    mActions.value(actCloseAllExceptVisible)->setEnabled(mParent->logTabCount() > 1);
     mActions.value(actCloseAllToLeft)->setEnabled(mTabIndex);
     mActions.value(actCloseAllToRight)->setEnabled(mTabIndex < mParent->logTabCount()-1);
     QWidget *logWidget = mParent->logTabWidget(mTabIndex);
