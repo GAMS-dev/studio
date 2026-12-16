@@ -97,6 +97,8 @@ void PExLogNode::prepareRun(int logOption)
     if (logOption > 2 && !mLogFile && settings->toBool(skEdWriteLog)) {
         mLogFile = new DynamicFile(location(), settings->toInt(skEdLogBackupCount), this);
     }
+    // logOption 2 and 4: GAMS writes the log file
+    mLogToFile = mLogFile || mLogOption == 2 || mLogOption == 4;
     mLogFinished = false;
 
     bool first = true;
@@ -140,6 +142,21 @@ void PExLogNode::logDone()
             tv->endRun();
             disconnect(tv, &TextView::appendLines, this, &PExLogNode::saveLines);
         }
+}
+
+QString PExLogNode::logFile() const
+{
+    //  The file that contains the log after the run has finished.
+    if (!mLogToFile) return QString();
+    return location().left(location().lastIndexOf('.')) + ".log";
+}
+
+QString PExLogNode::existingLogFile() const
+{
+    // The file on disk that contains the log. This is a temporary file while GAMS is running.
+    if (mLogFile && QFile::exists(location())) return location();
+    const QString file = logFile();
+    return !file.isEmpty() && QFile::exists(file) ? file : QString();
 }
 
 void PExLogNode::setJumpToLogEnd(bool state)

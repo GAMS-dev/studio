@@ -60,6 +60,17 @@ public:
     static void showExceptionMessage(const QString &title, const QString &message);
 
     ///
+    /// \brief Opens the folder of the file in the file manager of the system.
+    ///
+    static void showFileInFolder(const QString &file);
+
+    ///
+    /// \brief Get the file the Studio log is written to.
+    /// \return The absolute path of the log file, empty if the log isn't written to a file.
+    ///
+    static QString studioLogFile();
+
+    ///
     /// \brief Check if other GAMS Studio instances are running and forward files from the command line that needs to be opened to the running instance.
     /// \return True if another instance is already running, false otherwise.
     ///

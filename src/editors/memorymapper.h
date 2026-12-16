@@ -105,6 +105,7 @@ public:
     void setLogParser(LogParser *parser);
     LogParser *logParser();
     qint64 size() const override;
+    QString text() const;
     void startRun() override;
     void endRun() override;
     int firstErrorLine();

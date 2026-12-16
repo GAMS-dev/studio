@@ -110,6 +110,9 @@ protected:
 
 private:
     void setupToolbar(QToolButton* bookmarkToolButton, QToolButton* helpToolButton);
+    void toggleBookmark();
+    void updateBookmarkButton();
+    bool isBookmarked(const QString &location) const;
 
 private:
     Ui::HelpWidget *ui;
@@ -118,6 +121,7 @@ private:
     bool mFirstPageLoaded;
     QMap<QString, QString> mBookmarkMap;
     QMenu* mBookmarkMenu;
+    QToolButton* mBookmarkToolButton;
     QLabel mStatusBarLabel;
     QUrl onlineStartPageUrl;
 

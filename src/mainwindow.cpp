@@ -482,6 +482,10 @@ MainWindow::MainWindow(QWidget *parent)
     // set up services
     search::SearchLocator::provide(mSearchDialog->search());
     SysLogLocator::provide(mSyslog);
+    ui->logTabs->setSystemLog(mSyslog);
+    connect(mSyslog, &SystemLogEdit::contextMenuAboutToShow, this, [this](QMenu *menu) {
+        addLogFileActions(menu, mSyslog);
+    });
     mFileMetaRepo.completer()->loadSnippets(CommonPaths::studioUserSnippets());
     QTimer::singleShot(0, this, &MainWindow::initDelayedElements);
 
@@ -1105,6 +1109,102 @@ int MainWindow::logTabCount()
 int MainWindow::currentLogTab()
 {
     return ui->logTabs->currentIndex();
+}
+
+QWidget *MainWindow::logTabWidget(int index) const
+{
+    return ui->logTabs->widget(index);
+}
+
+bool MainWindow::isLogWidget(QWidget *widget) const
+{
+    return widget && (widget == mSyslog || ViewHelper::toTextView(widget));
+}
+
+PExLogNode *MainWindow::logNodeOf(QWidget *logWidget)
+{
+    FileMeta *fm = logWidget ? mFileMetaRepo.fileMeta(logWidget) : nullptr;
+    if (!fm) return nullptr;
+    const auto projects = mProjectRepo.projects();
+    for (PExProjectNode *project : projects) {
+        if (project->hasLogNode() && project->logNode()->file() == fm)
+            return project->logNode();
+    }
+    return nullptr;
+}
+
+QString MainWindow::existingLogFile(QWidget *logWidget)
+{
+    if (!logWidget) return QString();
+    // Get the file on disk that contains the log shown in the widget.
+    if (logWidget == mSyslog) {
+        const QString file = Application::studioLogFile();
+        return !file.isEmpty() && QFile::exists(file) ? file : QString();
+    }
+    PExLogNode *logNode = logNodeOf(logWidget);
+    return logNode ? logNode->existingLogFile() : QString();
+}
+
+void MainWindow::openLogLocation(QWidget *logWidget)
+{
+    const QString file = existingLogFile(logWidget);
+    if (!file.isEmpty())
+        Application::showFileInFolder(file);
+}
+
+void MainWindow::exportLog(QWidget *logWidget)
+{
+    if (!isLogWidget(logWidget)) return;
+    QString path;
+    QString text;
+    if (logWidget == mSyslog) {
+        path = CommonPaths::studioDocumentsDir() + "/system.log";
+        text = mSyslog->toPlainText();
+    } else {
+        // take the text before the dialog is opened: the log may change or be closed meanwhile
+        text = ViewHelper::toTextView(logWidget)->memoryText();
+        if (FileMeta *fm = mFileMetaRepo.fileMeta(logWidget)) {
+            QFileInfo fi(fm->location());
+            path = fi.path() + "/" + fi.completeBaseName() + ".log";
+        }
+    }
+    const QString filePath = QFileDialog::getSaveFileName(this, "Export log...", path,
+                                                          "Log files (*.log);;All files (" + allFilesFilter + ")");
+    if (filePath.isEmpty()) return;
+
+    QFile file(filePath);
+    const QByteArray data = text.toUtf8();
+    bool ok = file.open(QFile::WriteOnly | QFile::Text) && file.write(data) == data.size();
+    file.close();
+    if (ok && file.error() == QFile::NoError)
+        Application::showFileInFolder(filePath);
+    else
+        appendSystemLogError("Couldn't export log to " + QDir::toNativeSeparators(filePath) + ": " + file.errorString());
+}
+
+void MainWindow::initLogContextMenu(TextView *logView)
+{
+    connect(logView, &TextView::contextMenuAboutToShow, this, [this, logView](QMenu *menu) {
+        addLogFileActions(menu, logView);
+    });
+}
+
+void MainWindow::addLogFileActions(QMenu *menu, QWidget *logWidget)
+{
+    menu->addSeparator();
+    QAction *act = menu->addAction("Open Location", this, [this, logWidget]() { openLogLocation(logWidget); });
+    act->setEnabled(!existingLogFile(logWidget).isEmpty());
+    menu->addAction("Export Log...", this, [this, logWidget]() { exportLog(logWidget); });
+}
+
+void MainWindow::updateLogTabToolTip(PExLogNode *logNode)
+{
+    if (!logNode->file()->isOpen()) return;
+    int index = ui->logTabs->indexOf(logNode->file()->editors().first());
+    if (index < 0) return;
+    const QString file = logNode->logFile();
+    ui->logTabs->setTabToolTip(index, file.isEmpty() ? QString("The log isn't written to a file")
+                                                     : "<p style='white-space:pre'>"+QDir::toNativeSeparators(file)+"</p>");
 }
 
 QTabWidget* MainWindow::mainTabs()
@@ -3176,6 +3276,7 @@ void MainWindow::on_actionShow_System_Log_triggered()
         ui->logTabs->setCurrentWidget(mSyslog);
     } else {
         ui->logTabs->setCurrentIndex(index);
+        ui->logTabs->resetSystemLogTab(index);
     }
     mSyslog->raise();
     dockWidgetShow(ui->dockProcessLog, true);
@@ -4700,6 +4801,7 @@ bool MainWindow::executePrepare(PExProjectNode* project, const QString &commandL
         if (TextView* tv = ViewHelper::toTextView(wid)) {
             tv->setLineWrapMode(settings->toBool(skEdLineWrapProcess) ? AbstractEdit::WidgetWidth : AbstractEdit::NoWrap);
             connect(tv, &TextView::continueFindPressed, this, &MainWindow::continueFind);
+            initLogContextMenu(tv);
         }
     }
     if (TextView* tv = ViewHelper::toTextView(logNode->file()->editors().first())) {
@@ -4716,6 +4818,7 @@ bool MainWindow::executePrepare(PExProjectNode* project, const QString &commandL
     connect(ui->logTabs, &QTabWidget::currentChanged, this, &MainWindow::tabBarClicked);
     logNode->linkToProcess(projectProc);
     logNode->prepareRun(logOption);
+    updateLogTabToolTip(logNode);
     logNode->setJumpToLogEnd(true);
 
     projectProc->setProjectId(project->id());
@@ -5388,9 +5491,12 @@ void MainWindow::changeToLog(PExAbstractNode *node, bool openOutput, bool create
             QWidget *wid = logNode->file()->createEdit(ui->logTabs, logNode->assignedProject(), getEditorFont(fgLog), logNode->file()->encoding());
             logNode->file()->addToTab(ui->logTabs, wid);
             // wid->setFont(getEditorFont(fgLog));
-            if (TextView * tv = ViewHelper::toTextView(wid))
+            if (TextView * tv = ViewHelper::toTextView(wid)) {
                 tv->setLineWrapMode(settings->toBool(skEdLineWrapProcess) ? AbstractEdit::WidgetWidth
                                                                           : AbstractEdit::NoWrap);
+                initLogContextMenu(tv);
+            }
+            updateLogTabToolTip(logNode);
         }
         if (TextView* tv = ViewHelper::toTextView(logNode->file()->editors().first())) {
             MainWindow::connect(tv, &TextView::selectionChanged, this, &MainWindow::updateStatusPos, Qt::UniqueConnection);

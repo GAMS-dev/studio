@@ -86,6 +86,7 @@ public:
     void setLineMarker(int line);
     int firstErrorLine();
     void print(QPagedPaintDevice *printer);
+    QString memoryText() const;
     void scrollSynchronize(int dx, int dy);
 
 signals:
@@ -102,6 +103,7 @@ signals:
     void switchLst(const QString &lstName);
     void registerGeneratedFile(const QString &fileName);
     void scrolled(QWidget *widget, int dx, int dy);
+    void contextMenuAboutToShow(QMenu *menu);
 
 public slots:
     void updateExtraSelections();

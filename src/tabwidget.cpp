@@ -36,29 +36,37 @@ TabWidget::TabWidget(QWidget *parent)
     }
     tabBar()->installEventFilter(this);
     connect(this, &TabWidget::currentChanged, this, &TabWidget::resetSystemLogTab);
+    // a click on the current tab doesn't emit currentChanged
+    connect(this, &TabWidget::tabBarClicked, this, &TabWidget::resetSystemLogTab);
+}
+
+void TabWidget::setSystemLog(QWidget *systemLog)
+{
+    mSystemLog = systemLog;
 }
 
 void TabWidget::updateSystemLogTab()
 {
-    ++mMsgCount;
-    setTabText(0, QString("%1 (%2)").arg(ViewStrings::SystemLog).arg(mMsgCount));
-    tabBar()->setFont(qApp->font());
+    if (!mSystemLog || indexOf(mSystemLog) < 0) return;
+    // no need to mark new messages while the user can see them
+    mMsgCount = mSystemLog->isVisible() ? 0 : mMsgCount + 1;
+    updateSystemLogText();
 }
 
 void TabWidget::resetSystemLogTab(int index)
 {
-    if (index)
-        return;
-    if (tabText(0).startsWith(ViewStrings::SystemLog)) {
-        mMsgCount = 0;
-        setTabText(0, ViewStrings::SystemLog);
-        if (!widget(0))
-            return;
-        QFont font =  qApp->font();
-        font.setBold(false);
-        tabBar()->setFont(font);
+    if (!mSystemLog || index < 0 || widget(index) != mSystemLog) return;
+    mMsgCount = 0;
+    updateSystemLogText();
+}
 
-    }
+void TabWidget::updateSystemLogText()
+{
+    // the tab can be moved by the user, so it isn't necessarily the first one
+    int index = indexOf(mSystemLog);
+    if (index < 0) return;
+    setTabText(index, mMsgCount ? QString("%1 (%2)").arg(ViewStrings::SystemLog).arg(mMsgCount) : ViewStrings::SystemLog);
+    tabBar()->setFont(qApp->font());
 }
 
 void TabWidget::mouseReleaseEvent(QMouseEvent *event)
@@ -76,10 +84,8 @@ bool TabWidget::eventFilter(QObject *sender, QEvent *event)
 {
     Q_UNUSED(sender)
     if (event->type() == QEvent::PaletteChange) {
-        if (mMsgCount) {
-            updateSystemLogTab();
-            --mMsgCount;
-        }
+        if (mMsgCount)
+            updateSystemLogText();
     }
     if (event->type() == QEvent::Wheel) {
         QWheelEvent *we = static_cast<QWheelEvent*>(event);

@@ -242,7 +242,7 @@ void CodeCompleterModel::initData()
     mType.insert(int(mData.size())-1, ccResEnd);
 
     // options
-    src = syntax::SyntaxData::options();
+    src = syntax::runTimeOptions();
     it = src.constBegin();
     while (it != src.constEnd()) {
         mData << it->first;

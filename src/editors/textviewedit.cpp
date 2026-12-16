@@ -300,6 +300,7 @@ void TextViewEdit::contextMenuEvent(QContextMenuEvent *e)
         connect(&act, &QAction::triggered, &mMapper, &AbstractTextMapper::reset);
         menu->addAction(&act);
     }
+    emit contextMenuAboutToShow(menu);
 
     menu->exec(e->globalPos());
     delete menu;

@@ -29,6 +29,8 @@ enum TabActions {
     actCloseAllExceptVisible,
     actCloseAllToLeft,
     actCloseAllToRight,
+    actOpenLocation,
+    actExportLog,
 };
 
 LogTabContextMenu::LogTabContextMenu(MainWindow* parent) : mParent(parent)
@@ -38,6 +40,9 @@ LogTabContextMenu::LogTabContextMenu(MainWindow* parent) : mParent(parent)
     mActions.insert(actCloseAllExceptVisible, addAction("Close &except visible", this, &LogTabContextMenu::closeAllExceptVisible));
     mActions.insert(actCloseAllToLeft, addAction("Close all &left", this, &LogTabContextMenu::closeAllLeft));
     mActions.insert(actCloseAllToRight, addAction("Close all &right", this, &LogTabContextMenu::closeAllRight));
+    addSeparator();
+    mActions.insert(actOpenLocation, addAction("&Open Location", this, &LogTabContextMenu::openLocation));
+    mActions.insert(actExportLog, addAction("E&xport Log...", this, &LogTabContextMenu::exportLog));
 }
 
 void LogTabContextMenu::close()
@@ -75,6 +80,15 @@ void LogTabContextMenu::closeAllRight()
         mParent->on_logTabs_tabCloseRequested(i);
 }
 
+void LogTabContextMenu::openLocation()
+{
+    mParent->openLogLocation(mParent->logTabWidget(mTabIndex));
+}
+
+void LogTabContextMenu::exportLog()
+{
+    mParent->exportLog(mParent->logTabWidget(mTabIndex));
+}
 
 void LogTabContextMenu::setTabIndex(int tab)
 {
@@ -82,6 +96,9 @@ void LogTabContextMenu::setTabIndex(int tab)
     mActions.value(actCloseAllExceptVisible)->setEnabled(mParent->mainTabs()->count() > 1);
     mActions.value(actCloseAllToLeft)->setEnabled(mTabIndex);
     mActions.value(actCloseAllToRight)->setEnabled(mTabIndex < mParent->mainTabs()->count()-1);
+    QWidget *logWidget = mParent->logTabWidget(mTabIndex);
+    mActions.value(actOpenLocation)->setEnabled(!mParent->existingLogFile(logWidget).isEmpty());
+    mActions.value(actExportLog)->setEnabled(mParent->isLogWidget(logWidget));
 }
 
 }

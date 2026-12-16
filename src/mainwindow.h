@@ -447,6 +447,15 @@ protected:
     void checkDefaultWorkDir();
     int logTabCount();
     int currentLogTab();
+    QWidget *logTabWidget(int index) const;
+    bool isLogWidget(QWidget *widget) const;
+    PExLogNode *logNodeOf(QWidget *logWidget);
+    QString existingLogFile(QWidget *logWidget);
+    void openLogLocation(QWidget *logWidget);
+    void exportLog(QWidget *logWidget);
+    void initLogContextMenu(TextView *logView);
+    void addLogFileActions(QMenu *menu, QWidget *logWidget);
+    void updateLogTabToolTip(PExLogNode *logNode);
     QTabWidget* mainTabs();
     void initGamsStandardPaths();
     QWidget *otherEdit();

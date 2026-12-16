@@ -682,6 +682,18 @@ void MemoryMapper::reset()
     newPending(PendingContentChange);
 }
 
+/// \brief The complete text that is currently kept by the mapper.
+QString MemoryMapper::text() const
+{
+    QString res;
+    for (const Chunk *chunk : mChunks) {
+        if (!chunk->lineCount()) continue;
+        int from = chunk->lineBytes.at(0);
+        res += decode(chunk->bArray.mid(from, chunk->lineBytes.at(chunk->lineCount()) - from));
+    }
+    return res;
+}
+
 QString MemoryMapper::lines(int localLineNrFrom, int lineCount) const
 {
     return ChunkTextMapper::lines(localLineNrFrom, lineCount);

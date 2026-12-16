@@ -40,6 +40,7 @@ public:
 
 signals:
     void newMessage(bool focus);
+    void contextMenuAboutToShow(QMenu *menu);
 
 protected:
     void mouseMoveEvent(QMouseEvent *event) override;

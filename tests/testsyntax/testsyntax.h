@@ -36,6 +36,8 @@ private slots:
     void testEngine_noSemicolon();
     void testEngine_placeholder_data();
     void testEngine_placeholder();
+    void testEngine_keywordDoc_data();
+    void testEngine_keywordDoc();
 
     // SyntaxWorker: called directly, without a thread
     void testWorker_setText();

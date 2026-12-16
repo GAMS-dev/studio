@@ -91,6 +91,8 @@ int SyntaxKeywordBase::findEnd(SyntaxKind kind, const QString& line, int index, 
     int iSpace = 0;
     bool relax = false;
     bool allowDigit = false;
+    int openEndPos = -1;
+    int openEndIKey = -1;
     while (true) {
         const DictEntry *dEntry = &mKeywords.value(int(kind))->at(iKey);
         int linePos = iChar + index + iSpace;
@@ -99,7 +101,10 @@ int SyntaxKeywordBase::findEnd(SyntaxKind kind, const QString& line, int index, 
         } else if (allowDigit && linePos < line.length() && line.at(linePos) >= '0' && line.at(linePos) <= '9') {
             ++iSpace;
         } else if (linePos >= line.length() || !isKeywordChar(line.at(linePos), mExtraKeywordChars)) {
-            if (dEntry->length() > iChar) return -1;
+            if (dEntry->length() > iChar) {
+                if (openEndPos >= 0) break;
+                return -1;
+            }
             mLastKind = int(kind);
             mLastIKey = iKey;
             return linePos; // reached an valid end
@@ -110,9 +115,12 @@ int SyntaxKeywordBase::findEnd(SyntaxKind kind, const QString& line, int index, 
             } else allowDigit = false;
             iChar++;
         } else if (openEnd && iChar == dEntry->length()) {
-            mLastKind = int(kind);
-            mLastIKey = iKey;
-            return linePos; // reached an valid end of keyword-start
+            // reached an valid end of keyword-start, but a longer keyword may match too (e.g. embeddedCodeS)
+            openEndPos = linePos;
+            openEndIKey = iKey;
+            iKey++;
+            if (iKey >= mKeywords.value(int(kind))->count()) break;
+            if (mKeywords.value(int(kind))->equalToPrevious(iKey) < iChar) break;
         } else {
             // different character  at iChar: switch to next keyword
             iKey++;
@@ -120,6 +128,12 @@ int SyntaxKeywordBase::findEnd(SyntaxKind kind, const QString& line, int index, 
             // next keyword starts with less equal characters than already matched
             if (mKeywords.value(int(kind))->equalToPrevious(iKey) < iChar) break;
         }
+    }
+    if (openEndPos >= 0) {
+        iKey = openEndIKey;
+        mLastKind = int(kind);
+        mLastIKey = iKey;
+        return openEndPos;
     }
     mLastIKey = -1;
     return -1;
@@ -146,11 +160,15 @@ SyntaxDeclaration::SyntaxDeclaration(SharedSyntaxData *sharedData)
         }
     }
 
-    list = QList<QPair<QString, QString>> {{"Set", ""}, {"Sets", ""}};
-    mKeywords.insert(int(SyntaxKind::DeclarationSetType), new DictList(list));
-
-    list = QList<QPair<QString, QString>> {{"Variable", ""}, {"Variables", ""}};
-    mKeywords.insert(int(SyntaxKind::DeclarationVariableType), new DictList(list));
+    // keywords that may follow a set type or variable type, including their description
+    auto declarations = [](const QStringList &names) {
+        QList<QPair<QString, QString>> res;
+        for (const QPair<QString, QString> &entry : SyntaxData::declaration())
+            if (names.contains(entry.first, Qt::CaseInsensitive)) res << entry;
+        return res;
+    };
+    mKeywords.insert(int(SyntaxKind::DeclarationSetType), new DictList(declarations({"Set", "Sets"})));
+    mKeywords.insert(int(SyntaxKind::DeclarationVariableType), new DictList(declarations({"Variable", "Variables"})));
     mSubKinds << SyntaxKind::Dco << SyntaxKind::CommentLine << SyntaxKind::CommentEndline
                << SyntaxKind::CommentInline << SyntaxKind::Declaration << SyntaxKind::Identifier;
 }
@@ -415,7 +433,7 @@ SyntaxSubsetKey::SyntaxSubsetKey(SyntaxKind kind, SharedSyntaxData *sharedData) 
     switch (kind) {
     case SyntaxKind::OptionKey:
         mSubKinds << SyntaxKind::OptionKey << SyntaxKind::OptionBody;
-        list << SyntaxData::options();
+        list << runTimeOptions();
         mKeywords.insert(int(kind), new DictList(list));
         break;
     case SyntaxKind::SolveKey:

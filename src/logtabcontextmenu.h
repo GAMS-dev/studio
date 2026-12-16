@@ -46,6 +46,8 @@ private slots:
     void closeAllExceptVisible();
     void closeAllLeft();
     void closeAllRight();
+    void openLocation();
+    void exportLog();
 };
 
 }

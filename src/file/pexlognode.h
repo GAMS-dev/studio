@@ -39,6 +39,8 @@ public:
     void clearLog();
     void prepareRun(int logOption);
     void logDone();
+    QString logFile() const;
+    QString existingLogFile() const;
 
     PExFileNode *lstNode() const;
     const PExRootNode *root() const override;
@@ -98,6 +100,7 @@ private:
     int mRepaintCount = -1;
     int mErrorCount = 0;
     int mLogOption = 3;
+    bool mLogToFile = true;
 
     LogParser::MarksBlockState *mbState;
 };

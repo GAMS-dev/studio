@@ -126,6 +126,7 @@ void SystemLogEdit::contextMenuEvent(QContextMenuEvent *e)
     QAction act("Clear Log", this);
     connect(&act, &QAction::triggered, this, &SystemLogEdit::clear);
     menu->addAction(&act);
+    emit contextMenuAboutToShow(menu);
     menu->exec(e->globalPos());
     delete menu;
 }

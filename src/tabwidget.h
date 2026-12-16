@@ -32,6 +32,7 @@ class TabWidget : public QTabWidget
 
 public:
     TabWidget(QWidget *parent = nullptr);
+    void setSystemLog(QWidget *systemLog);
 
 public slots:
     void updateSystemLogTab();
@@ -46,6 +47,10 @@ protected:
     bool eventFilter(QObject*sender, QEvent* event) override;
 
 private:
+    void updateSystemLogText();
+
+private:
+    QWidget *mSystemLog = nullptr;
     QToolButton *bLeft = nullptr;
     QToolButton *bRight = nullptr;
     int mWheelSum = 0;
