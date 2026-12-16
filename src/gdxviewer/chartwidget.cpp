@@ -237,6 +237,73 @@ void ChartWidget::resetView()
     update();
 }
 
+QVariantMap ChartWidget::saveView() const
+{
+    QVariantMap map;
+    map.insert("zoom2D", QVariantList {mValueLo, mValueHi, mCategoryLo, mCategoryHi});
+    map.insert("view3D", QVariantList {mYaw, mPitch, mZoom, mScaleX, mScaleY, mScaleZ});
+    if (!mHidden.isEmpty())
+        map.insert("hidden", QStringList(mHidden.cbegin(), mHidden.cend()));
+    if (!mCustomColors.isEmpty()) {
+        QVariantMap colors;
+        for (auto it = mCustomColors.cbegin(); it != mCustomColors.cend(); ++it)
+            colors.insert(it.key(), it.value().name());
+        map.insert("colors", colors);
+    }
+    if (mLowColor != QColor(DefaultLowColor) || mHighColor != QColor(DefaultHighColor))
+        map.insert("heightColors", QStringList {mLowColor.name(), mHighColor.name()});
+    return map;
+}
+
+void ChartWidget::restoreView(const QVariantMap &map)
+{
+    resetView();
+    // invalid values are ignored, the limits are those of the mouse actions
+    auto numbers = [&map](const QString &key, int count) {
+        QList<double> res;
+        const QVariantList list = map.value(key).toList();
+        for (const QVariant &value : list) {
+            bool ok;
+            res << value.toDouble(&ok);
+            if (!ok || !qIsFinite(res.last())) return QList<double>();
+        }
+        return res.size() == count ? res : QList<double>();
+    };
+    const QList<double> zoom = numbers("zoom2D", 4);
+    if (!zoom.isEmpty() && zoom.at(0) >= 0.0 && zoom.at(0) < zoom.at(1) && zoom.at(1) <= 1.0
+            && zoom.at(2) >= 0.0 && zoom.at(2) < zoom.at(3) && zoom.at(3) <= 1.0) {
+        mValueLo = zoom.at(0);
+        mValueHi = zoom.at(1);
+        mCategoryLo = zoom.at(2);
+        mCategoryHi = zoom.at(3);
+    }
+    const QList<double> view = numbers("view3D", 6);
+    if (!view.isEmpty()) {
+        mYaw = view.at(0);
+        mPitch = qBound(-89.0, view.at(1), 89.0);
+        mZoom = qBound(0.2, view.at(2), 10.0);
+        mScaleX = qBound(0.1, view.at(3), 10.0);
+        mScaleY = qBound(0.1, view.at(4), 10.0);
+        mScaleZ = qBound(0.1, view.at(5), 10.0);
+    }
+    const QStringList hidden = map.value("hidden").toStringList();
+    mHidden = QSet<QString>(hidden.cbegin(), hidden.cend());
+    mCustomColors.clear();
+    const QVariantMap colors = map.value("colors").toMap();
+    for (auto it = colors.cbegin(); it != colors.cend(); ++it) {
+        const QColor color = QColor::fromString(it.value().toString());
+        if (color.isValid())
+            mCustomColors.insert(it.key(), color);
+    }
+    const QStringList heightColors = map.value("heightColors").toStringList();
+    if (heightColors.size() == 2 && QColor::isValidColorName(heightColors.first())
+            && QColor::isValidColorName(heightColors.last())) {
+        mLowColor = QColor::fromString(heightColors.first());
+        mHighColor = QColor::fromString(heightColors.last());
+    }
+    update();
+}
+
 QSize ChartWidget::sizeHint() const
 {
     return QSize(800, 500);

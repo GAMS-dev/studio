@@ -23,6 +23,7 @@
 #include <QDockWidget>
 #include <QPointer>
 #include <QTimer>
+#include <QVariantMap>
 #include "settings.h"
 
 class QTableView;
@@ -69,15 +70,22 @@ class ChartDialog : public QDockWidget
     Q_OBJECT
 
 public:
-    ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *mainWindow);
+    // the key identifies the symbol of a GDX file
+    ChartDialog(const QString &key, QTableView *tableView, int symbolDim, QMainWindow *mainWindow);
     ~ChartDialog() override;
 
     bool isOpen() const;                // shown, also as a hidden tab of the dock area; closing only hides it
+    static ChartDialog *find(const QString &key);
     static int openCount();
     static bool limitReached();         // the maximal number of open charts (see the settings) is reached
 
     // docks the chart to the right area of the main window (as tab of other charts there) or lets it float
     void place(bool floating);
+    // the complete state: open, docked or floating, position and size, the controls, and the view of the chart
+    QVariantMap saveState() const;
+    static bool isOpen(const QVariantMap &state);
+    void restoreState(const QVariantMap &state);    // everything but whether it is open
+    void showRestored(bool current);                // shows the chart without taking the focus or hiding the current tab
     void setTableViewActive(bool active);
 
 public slots:
@@ -88,6 +96,8 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void moveEvent(QMoveEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private slots:
     void refresh();
@@ -96,6 +106,12 @@ private slots:
 private:
     QWidget *createTitleBar();
     void setStayOnTop(bool onTop);
+    void updateWindowLevel();
+    void rememberPlace();
+    void raiseTab();
+    bool isCurrentTab() const;
+    void dock(Qt::DockWidgetArea area, const QSize &size);
+    void updateControls();
     void connectModel(QAbstractItemModel *model);
     void setClipboardImage(const QImage &image);
     void updateHint();
@@ -103,6 +119,7 @@ private:
     static QMimeData *createImageMimeData(const QImage &image);
     ChartData collectData() const;
 
+    QString mKey;
     QTableView *mTableView;
     QPointer<QAbstractItemModel> mModel;
     ChartWidget *mChart;
@@ -112,7 +129,6 @@ private:
     QComboBox *mCurve;
     QLabel *mTitle;
     QToolButton *mOnTop;
-    QToolButton *mFloat;
     QPushButton *mCopyButton;
     QToolButton *mHintButton = nullptr;
     QLabel *mHintPopup = nullptr;
@@ -121,6 +137,11 @@ private:
     int mCopyAttempt = 0;
     QTimer mRefreshTimer;
     bool mTableViewActive = true;
+    bool mRaisePending = false;
+    QVariantMap mRestoring;                                 // the state to be restored until this is completed
+    Qt::DockWidgetArea mArea = Qt::RightDockWidgetArea;     // the recent place when docked
+    QSize mDockSize;
+    QRect mFloatRect;                                       // the recent place when floating
     SettingsKey mTypeKey;
 };
 

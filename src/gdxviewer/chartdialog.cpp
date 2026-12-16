@@ -23,11 +23,15 @@
 #include "gclgms.h"
 #include "settings.h"
 #include "theme.h"
+#ifdef Q_OS_MACOS
+#include "../../platform/macos/macoscocoabridge.h"
+#endif
 
 #include <QApplication>
 #include <QGuiApplication>
 #include <QBuffer>
 #include <QCheckBox>
+#include <QCryptographicHash>
 #include <QClipboard>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -96,7 +100,14 @@ ChartDialog::~ChartDialog()
 bool ChartDialog::isOpen() const
 {
     // unchecked when closed (hidden), checked while shown, also as hidden tab
-    return toggleViewAction()->isChecked();
+    return !isHidden();
+}
+
+ChartDialog *ChartDialog::find(const QString &key)
+{
+    for (ChartDialog *chart : std::as_const(charts()))
+        if (chart->mKey == key) return chart;
+    return nullptr;
 }
 
 int ChartDialog::openCount()
@@ -109,8 +120,9 @@ bool ChartDialog::limitReached()
     return openCount() >= qMax(1, Settings::settings()->toInt(skGdxChartMaxOpen));
 }
 
-ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *mainWindow)
+ChartDialog::ChartDialog(const QString &key, QTableView *tableView, int symbolDim, QMainWindow *mainWindow)
     : QDockWidget(mainWindow)
+    , mKey(key)
     , mTableView(tableView)
     , mChart(new ChartWidget(this))
     , mStyle(new QComboBox(this))
@@ -119,8 +131,14 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *main
     , mCurve(new QComboBox(this))
 {
     // the owning GdxSymbolView deletes it, closing only hides it; it must not keep Studio alive on its own
-    static int counter = 0;
-    setObjectName(QString("gdxChart%1").arg(++counter));  // required to save the state of the main window
+    // the object name is required to save the state of the main window. It is the same in the next session, so the
+    // main window can restore the exact place. It needs to be unique if a GDX file is opened twice (pinned view).
+    QString name = "gdxChart_" + QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex();
+    if (find(key)) {
+        static int counter = 0;
+        name += QString("_%1").arg(++counter);
+    }
+    setObjectName(name);
     setAttribute(Qt::WA_DeleteOnClose, false);
     setAttribute(Qt::WA_QuitOnClose, false);
     setAllowedAreas(Qt::AllDockWidgetAreas);    // restricted while dragging, see event()
@@ -128,6 +146,9 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *main
     setTitleBarWidget(createTitleBar());
     charts() << this;
     connect(toggleViewAction(), &QAction::toggled, ChartTracker::instance(), &ChartTracker::changed);
+    connect(this, &QDockWidget::dockLocationChanged, this, [this](Qt::DockWidgetArea area) {
+        if (area != Qt::NoDockWidgetArea) mArea = area;
+    });
     connect(ChartTracker::instance(), &ChartTracker::settingsChanged, this, &ChartDialog::scheduleRefresh);
 
     for (ChartWidget::Style style : ChartWidget::styles()) {
@@ -210,9 +231,7 @@ ChartDialog::ChartDialog(QTableView *tableView, int symbolDim, QMainWindow *main
     connect(mStyle, &QComboBox::currentIndexChanged, this, [this]() {
         const ChartWidget::Style style = ChartWidget::Style(mStyle->currentData().toInt());
         mChart->setStyle(style);
-        mHorizontal->setEnabled(ChartWidget::hasOrientation(style));
-        mCurve->setEnabled(ChartWidget::hasCurve(style));
-        updateHint();
+        updateControls();
         Settings::settings()->setString(mTypeKey, ChartWidget::styleKey(style));
     });
     connect(mSwap, &QCheckBox::toggled, this, &ChartDialog::refresh);
@@ -241,7 +260,6 @@ QWidget *ChartDialog::createTitleBar()
     layout->setContentsMargins(6, 2, 2, 2);
     layout->setSpacing(2);
     mTitle = new QLabel(windowTitle(), bar);
-    mTitle->setToolTip("Drag to move the chart, hold Shift while dragging to dock it");
     layout->addWidget(mTitle, 1);
     auto button = [bar, layout](const QString &icon, const QString &tip) {
         auto *b = new QToolButton(bar);
@@ -255,14 +273,17 @@ QWidget *ChartDialog::createTitleBar()
     mOnTop = button(":/%1/pin", "Keep this chart in front of other windows");
     mOnTop->setCheckable(true);
     mOnTop->setVisible(false);
-    mFloat = button(":/%1/external-link", "Undock the chart");
     QToolButton *close = button(":/%1/remove", "Close the chart");
 
     connect(this, &QDockWidget::windowTitleChanged, mTitle, &QLabel::setText);
     connect(mOnTop, &QToolButton::toggled, this, &ChartDialog::setStayOnTop);
-    connect(mFloat, &QToolButton::clicked, this, [this]() { setFloating(!isFloating()); });
     connect(close, &QToolButton::clicked, this, &QDockWidget::close);
-    connect(this, &QDockWidget::topLevelChanged, this, [this](bool floating) {
+    auto updateTitleToolTip = [this](bool floating) {
+        mTitle->setToolTip(floating ? "Drag to move the chart. Hold Shift while dragging or double-click to dock it."
+                                    : "Drag or double-click to undock the chart. Hold Shift while dragging to dock it elsewhere.");
+    };
+    updateTitleToolTip(false);
+    connect(this, &QDockWidget::topLevelChanged, this, [this, updateTitleToolTip](bool floating) {
         // docked charts are part of the main window: a floating one starts without stay-on-top
         if (!floating && mOnTop->isChecked()) {
             mOnTop->blockSignals(true);
@@ -271,9 +292,8 @@ QWidget *ChartDialog::createTitleBar()
         }
         mOnTop->setVisible(floating);
         mSizeGrip->setVisible(floating);
-        mFloat->setToolTip(floating ? "Dock the chart to the main window" : "Undock the chart");
-        mTitle->setToolTip(floating ? "Drag to move the chart, hold Shift while dragging to dock it"
-                                    : "Drag to undock the chart, hold Shift while dragging to dock it elsewhere");
+        updateTitleToolTip(floating);
+        updateWindowLevel();
     });
     return bar;
 }
@@ -281,7 +301,7 @@ QWidget *ChartDialog::createTitleBar()
 bool ChartDialog::event(QEvent *event)
 {
     // dragging the chart docks it only while Shift is held: the main window asks for the allowed areas
-    // while the chart is dragged over it. The dock button and a double-click on the title still dock it.
+    // while the chart is dragged over it. A double-click on the title still docks it.
     switch (event->type()) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseMove: {
@@ -306,6 +326,10 @@ void ChartDialog::setStayOnTop(bool onTop)
 {
     if (!isFloating())
         return;
+#ifdef Q_OS_MACOS
+    Q_UNUSED(onTop)
+    updateWindowLevel();
+#else
     // changing the window flags hides the window, show it again at the same place
     const bool visible = isVisible();
     const QRect frame = geometry();
@@ -314,31 +338,226 @@ void ChartDialog::setStayOnTop(bool onTop)
         setGeometry(frame);
         show();
     }
+#endif
+}
+
+/// \brief macOS only: A floating dock widget is a tool window there, which is always in front of normal windows.
+/// So the level of the native window is set, depending on the stay-on-top button.
+void ChartDialog::updateWindowLevel()
+{
+#ifdef Q_OS_MACOS
+    // delayed: Qt sets the level itself when the window is created or shown
+    QTimer::singleShot(0, this, [this]() {
+        if (isFloating() && isVisible())
+            MacOSCocoaBridge::setWindowStaysOnTop(quintptr(winId()), mOnTop->isChecked());
+    });
+#endif
+}
+
+void ChartDialog::rememberPlace()
+{
+    if (!isVisible())
+        return;
+    if (isFloating())
+        mFloatRect = geometry();
+    else
+        mDockSize = size();
+}
+
+void ChartDialog::moveEvent(QMoveEvent *event)
+{
+    QDockWidget::moveEvent(event);
+    rememberPlace();
+}
+
+void ChartDialog::resizeEvent(QResizeEvent *event)
+{
+    QDockWidget::resizeEvent(event);
+    rememberPlace();
+}
+
+void ChartDialog::updateControls()
+{
+    const ChartWidget::Style style = mChart->style();
+    mHorizontal->setEnabled(ChartWidget::hasOrientation(style));
+    mCurve->setEnabled(ChartWidget::hasCurve(style));
+    updateHint();
+}
+
+bool ChartDialog::isCurrentTab() const
+{
+    if (mRaisePending)
+        return true;
+    const QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
+    if (main && !isFloating()) {
+        const QList<QDockWidget*> tabs = main->tabifiedDockWidgets(const_cast<ChartDialog*>(this));
+        for (const QDockWidget *tab : tabs) {
+            const ChartDialog *chart = qobject_cast<const ChartDialog*>(tab);
+            if (chart && chart->mRaisePending) return false;
+        }
+    }
+    return !visibleRegion().isEmpty();
+}
+
+QVariantMap ChartDialog::saveState() const
+{
+    if (!mRestoring.isEmpty() && isOpen())
+        return mRestoring;      // the file is reloaded again before the chart got its place
+    QVariantMap map;
+    map.insert("open", isOpen());
+    map.insert("floating", isFloating());
+    map.insert("onTop", mOnTop->isChecked());
+    map.insert("current", isCurrentTab());
+    const QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
+    const Qt::DockWidgetArea area = main && !isFloating() ? main->dockWidgetArea(const_cast<ChartDialog*>(this))
+                                                          : Qt::NoDockWidgetArea;
+    map.insert("area", int(area == Qt::NoDockWidgetArea ? mArea : area));
+    QSize dockSize = mDockSize;
+    if (main && isOpen() && !isFloating()) {
+        // a background tab hasn't been resized, so it takes the size of the current tab
+        const QList<QDockWidget*> tabs = main->tabifiedDockWidgets(const_cast<ChartDialog*>(this));
+        for (const QDockWidget *tab : tabs)
+            if (!tab->visibleRegion().isEmpty()) dockSize = tab->size();
+    }
+    if (dockSize.isValid())
+        map.insert("dockSize", QVariantList {dockSize.width(), dockSize.height()});
+    if (mFloatRect.isValid())
+        map.insert("floatRect", QVariantList {mFloatRect.x(), mFloatRect.y(), mFloatRect.width(), mFloatRect.height()});
+    map.insert("type", ChartWidget::styleKey(mChart->style()));
+    map.insert("swap", mSwap->isChecked());
+    map.insert("horizontal", mHorizontal->isChecked());
+    map.insert("curve", mCurve->currentData().toInt());
+    map.insert("view", mChart->saveView());
+    return map;
+}
+
+bool ChartDialog::isOpen(const QVariantMap &state)
+{
+    return state.value("open").toBool();
+}
+
+void ChartDialog::restoreState(const QVariantMap &state)
+{
+    mRestoring = state;
+    // controls: the chart type must not change the default type in the settings
+    {
+        QSignalBlocker styleBlocker(mStyle);
+        mChart->setStyle(ChartWidget::styleFromKey(state.value("type").toString(), mChart->style()));
+        mStyle->setCurrentIndex(mStyle->findData(int(mChart->style())));
+    }
+    mSwap->setChecked(state.value("swap").toBool());
+    mHorizontal->setChecked(state.value("horizontal").toBool());
+    mCurve->setCurrentIndex(qMax(0, mCurve->findData(state.value("curve").toInt())));
+    mChart->restoreView(state.value("view").toMap());
+    updateControls();
+
+    // place
+    const Qt::DockWidgetArea area = Qt::DockWidgetArea(state.value("area").toInt());
+    if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea || area == Qt::TopDockWidgetArea
+            || area == Qt::BottomDockWidgetArea)
+        mArea = area;
+    const QVariantList size = state.value("dockSize").toList();
+    if (size.size() == 2)
+        mDockSize = QSize(size.at(0).toInt(), size.at(1).toInt());
+    const QVariantList rect = state.value("floatRect").toList();
+    if (rect.size() == 4)
+        mFloatRect = QRect(rect.at(0).toInt(), rect.at(1).toInt(), rect.at(2).toInt(), rect.at(3).toInt());
+    const bool floating = state.value("floating").toBool();
+    const QRect floatRect = mFloatRect;
+
+    QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
+    // the main window knows the place if the chart has been there at the end of the previous session
+    if (!main || !main->restoreDockWidget(this) || isFloating() != floating)
+        dock(mArea, mDockSize);
+    if (floating) {
+        setFloating(true);
+        // the screen may be gone
+        const bool onScreen = floatRect.isValid() && QGuiApplication::screenAt(floatRect.center());
+        resize(floatRect.isValid() ? floatRect.size() : QSize(900, 560));
+        if (onScreen)
+            move(floatRect.topLeft());
+        else if (main)
+            move(main->geometry().center() - this->rect().center());
+        mOnTop->setChecked(state.value("onTop").toBool());
+    }
+}
+
+void ChartDialog::showRestored(bool current)
+{
+    // charts are restored in any order, so the new tab may have to go behind the current one
+    ChartDialog *front = nullptr;
+    QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
+    if (main && !isFloating() && !current) {
+        const QList<QDockWidget*> tabs = main->tabifiedDockWidgets(this);
+        for (QDockWidget *tab : tabs) {
+            ChartDialog *chart = qobject_cast<ChartDialog*>(tab);
+            if (chart && chart->isOpen() && chart->isCurrentTab())
+                front = chart;
+        }
+    }
+    setAttribute(Qt::WA_ShowWithoutActivating, true);
+    show();
+    setAttribute(Qt::WA_ShowWithoutActivating, false);
+    if (front)
+        front->raiseTab();
+    else if (current || isFloating())
+        raiseTab();
+    // delayed: the size can't be set before the main window has updated its layout
+    const QVariantList size = mRestoring.value("dockSize").toList();
+    QTimer::singleShot(0, this, [this, size]() {
+        mRestoring.clear();
+        QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
+        if (main && isOpen() && !isFloating() && size.size() == 2) {
+            main->resizeDocks({this}, {size.at(0).toInt()}, Qt::Horizontal);
+            main->resizeDocks({this}, {size.at(1).toInt()}, Qt::Vertical);
+        }
+    });
+}
+
+void ChartDialog::raiseTab()
+{
+    // delayed: a new tab can't be raised before the main window has updated its layout
+    mRaisePending = true;
+    QTimer::singleShot(0, this, [this]() {
+        mRaisePending = false;
+        raise();
+    });
+}
+
+void ChartDialog::dock(Qt::DockWidgetArea area, const QSize &size)
+{
+    QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
+    if (!main)
+        return;
+    main->addDockWidget(area, this);
+    // further charts become tabs of a chart that is already docked to this area
+    const QList<ChartDialog*> charts = main->findChildren<ChartDialog*>();
+    for (ChartDialog *chart : charts) {
+        if (chart != this && chart->isVisible() && !chart->isFloating() && main->dockWidgetArea(chart) == area) {
+            main->tabifyDockWidget(chart, this);
+            return;
+        }
+    }
+    if (area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea)
+        main->resizeDocks({this}, {size.height() > 0 ? size.height() : qMax(300, main->height() * 2 / 5)}, Qt::Vertical);
+    else
+        main->resizeDocks({this}, {size.width() > 0 ? size.width() : qMax(400, main->width() * 2 / 5)}, Qt::Horizontal);
 }
 
 void ChartDialog::place(bool floating)
 {
     QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
+    if (main && !floating) {
+        dock(Qt::RightDockWidgetArea, QSize());
+        return;
+    }
     // a floating chart is also added, so it can be docked later
     if (main)
         main->addDockWidget(Qt::RightDockWidgetArea, this);
-    if (!main || floating) {
-        setFloating(true);
-        resize(900, 560);
-        if (main)
-            move(main->geometry().center() - rect().center());
-        return;
-    }
-    // further charts become tabs of a chart that is already docked to the right area
-    const QList<ChartDialog*> charts = main->findChildren<ChartDialog*>();
-    for (ChartDialog *chart : charts) {
-        if (chart != this && chart->isVisible() && !chart->isFloating()
-                && main->dockWidgetArea(chart) == Qt::RightDockWidgetArea) {
-            main->tabifyDockWidget(chart, this);
-            return;
-        }
-    }
-    main->resizeDocks({this}, {qMax(400, main->width() * 2 / 5)}, Qt::Horizontal);
+    setFloating(true);
+    resize(900, 560);
+    if (main)
+        move(main->geometry().center() - rect().center());
 }
 
 void ChartDialog::updateHint()
@@ -431,6 +650,8 @@ void ChartDialog::scheduleRefresh()
 void ChartDialog::showEvent(QShowEvent *event)
 {
     QDockWidget::showEvent(event);
+    updateWindowLevel();
+    rememberPlace();
     refresh();  // changes while hidden were not tracked
 }
 

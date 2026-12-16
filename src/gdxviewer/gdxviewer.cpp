@@ -22,6 +22,7 @@
 #include "gdxsymbol.h"
 #include "gdxsymboltablemodel.h"
 #include "gdxsymbolview.h"
+#include "chartdialog.h"
 #include "common.h"
 #include "logger.h"
 #include "exception.h"
@@ -32,6 +33,7 @@
 #include "encoding.h"
 
 #include <QMutex>
+#include <QThread>
 #include <QtConcurrent>
 #include <QMessageBox>
 #include <QClipboard>
@@ -96,7 +98,8 @@ void GdxViewer::updateSelectedSymbol(const QItemSelection &selected, const QItem
         QString selectedName = mGdxSymbolTable->gdxSymbols().at(mSymbolTableProxyModel->mapToSource(rows.at(0)).row())->name();
         if (deselected.indexes().size() > 0) {
             GdxSymbol* deselectedSymbol = mGdxSymbolTable->gdxSymbols().at(mSymbolTableProxyModel->mapToSource(deselected.indexes().at(0)).row());
-            deselectedSymbol->stopLoadingData();
+            if (!mChartSymbols.contains(deselectedSymbol))
+                deselectedSymbol->stopLoadingData();
         }
 
         if (reload(mDecoder.name()) != 0)
@@ -124,10 +127,12 @@ void GdxViewer::updateSelectedSymbol(const QItemSelection &selected, const QItem
             createSymbolView(selectedSymbol, selectedIdx);
 
         if (!selectedSymbol->isLoaded())
-            std::ignore = QtConcurrent::run(&GdxViewer::loadSymbol, this, selectedSymbol);
+            startLoading(selectedSymbol);
 
-        if (ui->splitter->widget(1) != mSymbolViews.at(selectedIdx))
+        if (ui->splitter->widget(1) != mSymbolViews.at(selectedIdx)) {
             ui->splitter->replaceWidget(1, mSymbolViews.at(selectedIdx));
+            mSymbolViews.at(selectedIdx)->show();   // hidden if it has been created to restore its chart
+        }
         mSymbolViews.at(selectedIdx)->setSymInfo(orgSymName, orgText);
     }
     else if (ui->splitter->widget(1) != ui->widget)
@@ -272,6 +277,12 @@ bool GdxViewer::dragInProgress()
     return false;
 }
 
+void GdxViewer::startLoading(GdxSymbol *symbol)
+{
+    mLoading.removeIf([](const QFuture<void> &future) { return future.isFinished(); });
+    mLoading << QtConcurrent::run(&GdxViewer::loadSymbol, this, symbol);
+}
+
 void GdxViewer::loadSymbol(GdxSymbol* selectedSymbol)
 {
     bool ok = selectedSymbol->loadData();
@@ -285,8 +296,9 @@ void GdxViewer::loadSymbol(GdxSymbol* selectedSymbol)
             }
         }
         QTimer::singleShot(0,this, [this, symName](){
-            GdxSymbol* selectedSymbolNew = this->gdxSymbolTable()->getSymbolByName(symName);
-            if (selectedSymbolNew) {
+            // the file may have been released or reloaded in the meantime
+            GdxSymbol* selectedSymbolNew = mGdxSymbolTable ? mGdxSymbolTable->getSymbolByName(symName) : nullptr;
+            if (selectedSymbolNew && selectedSymbolNew->isLoaded()) {
                 if (selectedSymbolNew->isDataTruncated()) {
                     auto logger = SysLogLocator::systemLog();
                     QString msg = "GDX symbol '" + selectedSymbolNew->name() + "' in file '" + mGdxFile + "' exceeds the maximum number of records (" + QLocale().toString(selectedSymbolNew->maxDisplayRecords())
@@ -387,9 +399,17 @@ void GdxViewer::freeSymbols()
 {
     if (!mIsInitialized)
         return;
-    GdxSymbol* selected = selectedSymbol();
-    if(selected)
-        selected->stopLoadingData();
+    const QList<GdxSymbol*> symbols = mGdxSymbolTable ? mGdxSymbolTable->gdxSymbols() : QList<GdxSymbol*>();
+    // the threads use the symbols that are deleted below. Each stop is for one thread only, so it is repeated.
+    for (const QFuture<void> &future : std::as_const(mLoading)) {
+        while (!future.isFinished()) {
+            for (GdxSymbol *symbol : symbols)
+                symbol->stopLoadingData();
+            QThread::msleep(1);
+        }
+    }
+    mLoading.clear();
+    mChartSymbols.clear();
 
     disconnect(ui->tvSymbols->selectionModel(), &QItemSelectionModel::selectionChanged, this, &GdxViewer::updateSelectedSymbol);
     ui->tvSymbols->setModel(nullptr);
@@ -509,6 +529,23 @@ void GdxViewer::applyState()
     }
     if (this->isVisible())
         applySelectedSymbol();
+    restoreCharts();
+}
+
+/// \brief Loads the symbols with an open chart in their state. The chart is opened when the state of the symbol is applied.
+void GdxViewer::restoreCharts()
+{
+    const auto states = mState->symbolViewStates();
+    for (auto it = states.constBegin(); it != states.constEnd(); ++it) {
+        if (!ChartDialog::isOpen(it.value()->chartState())) continue;
+        GdxSymbol *symbol = mGdxSymbolTable->getSymbolByName(it.key());
+        const int index = symbol ? int(mGdxSymbolTable->gdxSymbols().indexOf(symbol)) : -1;
+        if (index < 0 || mSymbolViews.at(index)) continue;  // the view of the selected symbol is loading already
+        createSymbolView(symbol, index);
+        mSymbolViews.at(index)->hide();
+        mChartSymbols << symbol;
+        startLoading(symbol);
+    }
 }
 
 void GdxViewer::applySymbolState(GdxSymbol *sym)

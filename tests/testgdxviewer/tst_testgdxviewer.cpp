@@ -19,11 +19,15 @@
  */
 #include <QTest>
 #include <QTimer>
+#include <QMainWindow>
+#include <QTableView>
 #include <commonpaths.h>
 
 // add necessary includes here
 #include <settings.h>
 #include <gdxviewer/gdxviewer.h>
+#include <gdxviewer/gdxsymbolviewstate.h>
+#include <gdxviewer/chartdialog.h>
 
 using namespace gams::studio;
 using namespace gams::studio::gdxviewer;
@@ -41,6 +45,7 @@ private slots:
     void cleanupTestCase();
     void test_createGdxViewer();
     void test_export();
+    void test_chartState();
 
 private:
     void createGdxFile(QString model);
@@ -94,6 +99,41 @@ void TestGdxViewer::test_createGdxViewer()
     GdxViewer *gdxViewer = new GdxViewer(tmp, CommonPaths::systemDir(), "utf-8");
     delete gdxViewer;
     gdxViewer = nullptr;
+}
+
+void TestGdxViewer::test_chartState()
+{
+    QMainWindow main;
+    QTableView table;
+    ChartDialog chart("test.gdx|x", &table, 2, &main);
+    QVariantMap state {{"open", true}, {"floating", true}, {"onTop", true}, {"area", int(Qt::BottomDockWidgetArea)},
+                       {"dockSize", QVariantList {500, 300}}, {"floatRect", QVariantList {50, 60, 800, 500}},
+                       {"type", "pie"}, {"swap", true}, {"horizontal", true}, {"curve", 0}};
+    QVERIFY(ChartDialog::isOpen(state));
+    QVERIFY(!ChartDialog::isOpen(QVariantMap()));
+
+    // the state of the symbol keeps the state of the chart
+    GdxSymbolViewState symbolState;
+    symbolState.setChartState(state);
+    QVariantMap map;
+    symbolState.write(map);
+    GdxSymbolViewState restoredState;
+    restoredState.read(map);
+    QCOMPARE(restoredState.chartState(), state);
+
+    chart.restoreState(restoredState.chartState());
+    chart.close();      // an open chart returns the given state until it has been shown
+    const QVariantMap saved = chart.saveState();
+    QCOMPARE(saved.value("open").toBool(), false);
+    for (const QString &key : {"floating", "onTop", "area", "type", "swap", "horizontal", "curve"})
+        QCOMPARE(saved.value(key), state.value(key));
+
+    // invalid and missing values are tolerated
+    chart.restoreState({{"open", true}, {"area", 77}, {"type", "unknown"}, {"floatRect", "x"},
+                        {"view", QVariantMap {{"zoom2D", QVariantList {1, 0, 5, "x"}}, {"view3D", 3}}}});
+    chart.close();
+    QCOMPARE(chart.saveState().value("type").toString(), QString("pie"));
+    QCOMPARE(chart.saveState().value("area").toInt(), int(Qt::BottomDockWidgetArea));
 }
 
 void TestGdxViewer::test_export()

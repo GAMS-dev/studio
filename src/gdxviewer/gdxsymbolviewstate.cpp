@@ -285,6 +285,9 @@ void GdxSymbolViewState::write(QVariantMap &map) const
         tableViewColumns += QString::number(columnWidth);
     }
     map.insert("tableViewColumnWidths", tableViewColumns);
+
+    if (!mChartState.isEmpty())
+        map.insert("chart", mChartState);
 }
 
 bool GdxSymbolViewState::showHeatmap() const
@@ -315,6 +318,16 @@ int GdxSymbolViewState::heatedAttributes() const
 void GdxSymbolViewState::setHeatedAttributes(int newHeatedAttrib)
 {
     mHeatedAttributes = newHeatedAttrib;
+}
+
+QVariantMap GdxSymbolViewState::chartState() const
+{
+    return mChartState;
+}
+
+void GdxSymbolViewState::setChartState(const QVariantMap &chartState)
+{
+    mChartState = chartState;
 }
 
 bool assignIfValidInt(int &var, const QString &intVal)
@@ -409,6 +422,7 @@ void GdxSymbolViewState::read(const QVariantMap &map)
         }
     }
 
+    mChartState = map.value("chart").toMap();
     mListViewHeaderState = QByteArray::fromBase64(map.value("listViewHeader").toByteArray());
     mTableViewFilterHeaderState = QByteArray::fromBase64(map.value("tableViewFilterHeader").toByteArray());
 

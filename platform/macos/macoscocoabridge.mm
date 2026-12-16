@@ -48,6 +48,17 @@ bool MacOSCocoaBridge::isDarkMode()
     return [interfaceStyle isEqualToString:@"Dark"];
 }
 
+void MacOSCocoaBridge::setWindowStaysOnTop(quintptr viewId, bool onTop)
+{
+    NSView *view = reinterpret_cast<NSView*>(viewId);
+    NSWindow *window = [view window];
+    if (!window)
+        return;
+    [window setLevel: onTop ? NSFloatingWindowLevel : NSNormalWindowLevel];
+    // tool windows are hidden by default when another application gets active
+    [window setHidesOnDeactivate: NO];
+}
+
 QString MacOSCocoaBridge::bundlePath()
 {
     auto mainBundle = [NSBundle mainBundle];

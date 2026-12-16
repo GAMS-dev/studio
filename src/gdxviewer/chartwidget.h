@@ -28,6 +28,7 @@
 #include <QPainterPath>
 #include <QPointF>
 #include <QStringList>
+#include <QVariantMap>
 
 namespace gams {
 namespace studio {
@@ -78,6 +79,8 @@ public:
     Style style() const;
     void setMessage(const QString &message);
     void resetView();       // the 3D view and the zoom of 2D charts
+    QVariantMap saveView() const;               // zoom, rotation, hidden legend labels, and colors
+    void restoreView(const QVariantMap &map);
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;

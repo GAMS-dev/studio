@@ -22,6 +22,8 @@
 
 #include <QList>
 #include <QItemSelection>
+#include <QFuture>
+#include <QSet>
 
 #include "abstractview.h"
 #include "gdxcc.h"
@@ -89,6 +91,7 @@ private slots:
 
 private:
     void loadSymbol(GdxSymbol* selectedSymbol);
+    void startLoading(GdxSymbol *symbol);
     void copySelectionToClipboard();
     int init(bool quiet = false);
     void freeSymbols();
@@ -103,11 +106,14 @@ private:
     void applyState();
     void applySymbolState(GdxSymbol* symbol);
     void applySelectedSymbol();
+    void restoreCharts();
     void showExportDialog();
 
     Ui::GdxViewer *ui;
     QString mGdxFile;
     QString mProjectName;
+    QList<QFuture<void>> mLoading;      // running threads that load a symbol
+    QSet<GdxSymbol*> mChartSymbols;     // symbols loaded to restore their chart, they needn't be selected
     QString mSystemDirectory;
     bool mIsInitialized = false;
     bool mHasChanged = false;

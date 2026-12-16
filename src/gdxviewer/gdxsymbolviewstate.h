@@ -25,6 +25,7 @@
 #include <QStringList>
 #include <QMap>
 #include <QObject>
+#include <QVariantMap>
 
 namespace gams {
 namespace studio {
@@ -107,6 +108,9 @@ public:
     int heatedAttributes() const;
     void setHeatedAttributes(int newHeatedAttrib);
 
+    QVariantMap chartState() const;             // see ChartDialog::saveState(), empty if there was no chart
+    void setChartState(const QVariantMap &chartState);
+
 private:
     enum StateFlag {
         sfSqDefaults        = 0x001,
@@ -154,6 +158,7 @@ private:
     QByteArray mListViewHeaderState;
     QByteArray mTableViewFilterHeaderState;
     QList<int> mTableViewColumnWidths;
+    QVariantMap mChartState;
 };
 
 } // namespace gdxviewer

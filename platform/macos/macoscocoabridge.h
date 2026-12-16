@@ -33,6 +33,8 @@ public:
     static void setAllowsAutomaticWindowTabbing(bool flag);
     static void setFullScreenMenuItemEverywhere(bool flag);
     static bool isDarkMode();
+    // lets a tool window (QWidget::winId()) behave like a normal window or keeps it in front of all others
+    static void setWindowStaysOnTop(quintptr viewId, bool onTop);
 
     static QString bundlePath();
 };

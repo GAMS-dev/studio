@@ -200,10 +200,14 @@ QVariant GdxSymbol::data(const QModelIndex &index, int role) const
 }
 
 
+/// \return <c>true</c> if this call completed loading the data, <c>false</c> if loading has been stopped or the data
+/// has already been loaded by another thread.
 bool GdxSymbol::loadData()
 {
-    mHasInvalidUel = false;
     QMutexLocker locker(mGdxMutex);
+    if (mIsLoaded)
+        return false;
+    mHasInvalidUel = false;
     mMinUel.resize(mDim);
     for(int i=0; i<mDim; i++)
         mMinUel[i] = INT_MAX;

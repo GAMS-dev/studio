@@ -140,7 +140,9 @@ private:
     void heatmapChanged();
     void updateHeatmapButton();
     void updateChartButton();
-    void showChart();
+    void toggleChart(bool checked);
+    void showChart(bool activate);
+    QString chartKey() const;
 
     void selectAll();
     void resetValFormat();
@@ -164,6 +166,7 @@ private:
     QAbstractItemDelegate *mOriTableDelegate = nullptr;
     HeatmapDelegate *mHeatmapDelegate = nullptr;
     QPointer<ChartDialog> mChartDialog;  // a dock widget of the main window, which may delete it first
+    QVariantMap mChartState;             // the stored state, used when the chart is created
     QString mHeatmapTooltipBase;
 
     bool mTableView = false;

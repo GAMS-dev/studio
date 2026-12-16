@@ -169,7 +169,7 @@ GdxSymbolView::GdxSymbolView(QWidget *parent) :
     connect(mSqDefaults, &QCheckBox::toggled, this, &GdxSymbolView::toggleSqueezeDefaults);
     connect(ui->pbResetSortFilter, &QPushButton::clicked, this, &GdxSymbolView::resetSortFilter);
     connect(ui->pbToggleView, &QPushButton::clicked, this, &GdxSymbolView::toggleView);
-    connect(ui->pbChart, &QPushButton::clicked, this, &GdxSymbolView::showChart);
+    connect(ui->pbChart, &QPushButton::clicked, this, &GdxSymbolView::toggleChart);
     connect(ChartTracker::instance(), &ChartTracker::changed, this, &GdxSymbolView::updateChartButton);
 
     connect(ui->pbSearchPrev, &QPushButton::clicked, this, [this](){ onSearch(true); });
@@ -823,10 +823,14 @@ void GdxSymbolView::updateChartButton()
 {
     bool numeric = mSym && (mSym->type() == GMS_DT_PAR || mSym->type() == GMS_DT_VAR || mSym->type() == GMS_DT_EQU);
     bool enabled = numeric && mSym->isLoaded() && mSym->dim() >= 1 && mTableView;
-    // the chart of this symbol can always be raised, a new one only below the limit
-    const bool limited = !(mChartDialog && mChartDialog->isOpen()) && ChartDialog::limitReached();
-    ui->pbChart->setEnabled(enabled && !limited);
-    if (!numeric)
+    // the chart of this symbol can always be closed, a new one is only opened below the limit
+    const bool open = mChartDialog && mChartDialog->isOpen();
+    const bool limited = !open && ChartDialog::limitReached();
+    ui->pbChart->setEnabled(open || (enabled && !limited));
+    ui->pbChart->setChecked(open);
+    if (open)
+        ui->pbChart->setToolTip("Closes the chart of this symbol");
+    else if (!numeric)
         ui->pbChart->setToolTip("Chart: only available for parameters, variables and equations");
     else if (!mTableView)
         ui->pbChart->setToolTip("Chart: switch to the table view to show its content as chart");
@@ -840,13 +844,36 @@ void GdxSymbolView::updateChartButton()
         mChartDialog->setTableViewActive(mTableView);
 }
 
-void GdxSymbolView::showChart()
+void GdxSymbolView::toggleChart(bool checked)
+{
+    if (checked)
+        showChart(true);
+    else if (mChartDialog)
+        mChartDialog->close();
+    updateChartButton();    // the chart may not have been opened
+}
+
+QString GdxSymbolView::chartKey() const
+{
+    for (QWidget *w = parentWidget(); w; w = w->parentWidget()) {
+        if (GdxViewer *viewer = qobject_cast<GdxViewer*>(w))
+            return viewer->gdxFile() + '|' + mSym->name();
+    }
+    return mSym->name();
+}
+
+/// \brief Opens the chart of this symbol.
+/// \param activate <c>false</c> if the chart is restored, so it must not take the focus.
+void GdxSymbolView::showChart(bool activate)
 {
     if (!(mChartDialog && mChartDialog->isOpen()) && ChartDialog::limitReached())
         return;
     if (!mChartDialog) {
-        mChartDialog = new ChartDialog(ui->tvTableView, mSym->dim(), qobject_cast<QMainWindow*>(window()));
-        mChartDialog->place(Settings::settings()->toBool(skGdxChartFloating));
+        mChartDialog = new ChartDialog(chartKey(), ui->tvTableView, mSym->dim(), qobject_cast<QMainWindow*>(window()));
+        if (mChartState.isEmpty())
+            mChartDialog->place(Settings::settings()->toBool(skGdxChartFloating));
+        else
+            mChartDialog->restoreState(mChartState);
     }
     // window title and tab name: the project and the symbol
     QString project;
@@ -856,9 +883,12 @@ void GdxSymbolView::showChart()
     }
     mChartDialog->setWindowTitle(project.isEmpty() ? mSym->name() : project + " - " + mSym->name());
     mChartDialog->setTableViewActive(mTableView);
-    mChartDialog->show();
-    mChartDialog->raise();
-    mChartDialog->activateWindow();
+    if (activate) {
+        mChartDialog->showRestored(true);
+        mChartDialog->activateWindow();
+    } else {
+        mChartDialog->showRestored(mChartState.value("current").toBool());
+    }
 }
 
 void GdxSymbolView::selectAll()
@@ -1166,6 +1196,14 @@ void GdxSymbolView::applyState(GdxSymbolViewState* symViewState)
     ui->cbHeatmapFilter->setChecked(symViewState->heatmapUseFilter());
     updateHeatmapButton();
     mStateInitialized = true;
+
+    mChartState = symViewState->chartState();
+    if (ChartDialog::isOpen(mChartState)) {
+        // a pinned view of the same file doesn't open the chart again
+        ChartDialog *other = ChartDialog::find(chartKey());
+        if (!other || !other->isOpen())
+            showChart(false);
+    }
 }
 
 void GdxSymbolView::applyFilters(GdxSymbolViewState *symViewState)
@@ -1236,6 +1274,9 @@ void GdxSymbolView::saveState(GdxSymbolViewState* symViewState)
     }
     symViewState->setShowHeatmap(ui->tbHeatmap->isChecked());
     symViewState->setHeatmapUseFilter(ui->cbHeatmapFilter->isChecked());
+    // the chart may belong to another view of the same file, see applyState()
+    const ChartDialog *chart = mChartDialog ? mChartDialog.data() : ChartDialog::find(chartKey());
+    symViewState->setChartState(chart ? chart->saveState() : mChartState);
 }
 
 void GdxSymbolView::saveFilters(GdxSymbolViewState *symViewState)
