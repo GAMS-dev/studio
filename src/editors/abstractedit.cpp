@@ -51,13 +51,14 @@ AbstractEdit::AbstractEdit(QWidget *parent)
     connect(this, &AbstractEdit::cursorPositionChanged, this, &AbstractEdit::ensureCursorVisible);
 
     connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this]() {
-        mScrollPos.setY(verticalScrollBar()->value());
+        if (!mScrolling) mScrollPos.setY(verticalScrollBar()->value());
     });
-    connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this]() {
-        mScrollPos.setX(horizontalScrollBar()->value());
+    connect(horizontalScrollBar(), &QScrollBar::rangeChanged, this, [this]() {
+        if (!mScrolling) mScrollPos.setX(horizontalScrollBar()->value());
     });
 
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](){
+        mScrolling = false;
         if (int dy = verticalScrollBar()->value() - mScrollPos.y()) {
             mScrollPos.setX(horizontalScrollBar()->value());
             mScrollPos.setY(verticalScrollBar()->value());
@@ -65,6 +66,7 @@ AbstractEdit::AbstractEdit(QWidget *parent)
         }
     });
     connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, [this](){
+        mScrolling = false;
         if (int dx = horizontalScrollBar()->value() - mScrollPos.x()) {
             mScrollPos.setX(horizontalScrollBar()->value());
             mScrollPos.setY(verticalScrollBar()->value());
@@ -511,6 +513,12 @@ int AbstractEdit::replaceAll(FileMeta* fm, const QRegularExpression &regex,
     tc.endEditBlock();
 
     return hits;
+}
+
+void AbstractEdit::scrollContentsBy(int dx, int dy)
+{
+    mScrolling = true; // reset when valueChanged() of the scrollbar arrives
+    QPlainTextEdit::scrollContentsBy(dx, dy);
 }
 
 void AbstractEdit::scrollSynchronize(int dx, int dy)

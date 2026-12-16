@@ -114,6 +114,7 @@ protected:
     bool isToolTipValid(const QString &text, const QPoint &pos);
     QMimeData* createMimeDataFromSelection() const override;
     bool event(QEvent *event) override;
+    void scrollContentsBy(int dx, int dy) override;
     void keyPressEvent(QKeyEvent *e) override;
     void keyReleaseEvent(QKeyEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
@@ -154,6 +155,7 @@ private:
     QPoint mClickPos;
     QPoint mTipPos;
     QPoint mScrollPos; // to workaround buggy QPlainTextEdit::scrollContentsBy()
+    bool mScrolling = false;
     QTimer mSelUpdater;
     QTimer mToolTipUpdater;
     QRegularExpression *mFindREx = nullptr;

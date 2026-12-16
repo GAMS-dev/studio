@@ -1085,7 +1085,6 @@ void MainWindow::moveEvent(QMoveEvent *event)
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     Q_UNUSED(event)
-    DEB() << "Studio size: " << event->size();
     // JM: In the closing procedure the WindowFlag "Maximized" is deleted without resizing the window. That leads to a
     // resizeEvent with the wrong (maximized) size. Thus the metrics need to be taken into account here to skip that.
 
@@ -1624,17 +1623,18 @@ void MainWindow::closeHelpView()
 
 void MainWindow::outputViewVisibiltyChanged(bool visibility)
 {
-    ui->actionProcess_Log->setChecked(visibility || !tabifiedDockWidgets(ui->dockProcessLog).isEmpty());
+    // A dock widget covered by another tab isn't visible but also not hidden
+    ui->actionProcess_Log->setChecked(visibility || !ui->dockProcessLog->isHidden());
 }
 
 void MainWindow::projectViewVisibiltyChanged(bool visibility)
 {
-    ui->actionProject_View->setChecked(visibility || !tabifiedDockWidgets(ui->dockProjectView).isEmpty());
+    ui->actionProject_View->setChecked(visibility || !ui->dockProjectView->isHidden());
 }
 
 void MainWindow::helpViewVisibilityChanged(bool visibility)
 {
-    ui->actionHelp_View->setChecked(visibility || !tabifiedDockWidgets(ui->dockHelpView).isEmpty());
+    ui->actionHelp_View->setChecked(visibility || !ui->dockHelpView->isHidden());
 }
 
 void MainWindow::toolbarVisibilityChanged(bool visibility)
@@ -2339,6 +2339,8 @@ void MainWindow::codecReload(QAction *action)
             updateMenuToEncoding(fm->encoding());
             updateCanSave(focusWidget());
             updateStatusFile();
+        } else {
+            updateMenuToEncoding(fm->encoding()); // the triggered action is already checked, switch back
         }
         updateAndSaveSettings();
     }

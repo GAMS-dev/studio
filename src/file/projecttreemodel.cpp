@@ -570,9 +570,11 @@ void ProjectTreeModel::selectionChanged(const QItemSelection &selected, const QI
 
 void ProjectTreeModel::deselectAll()
 {
-    if (!mSelected.isEmpty()) {
-        mSelected.clear();
-        emit dataChanged(QModelIndex(), QModelIndex());
+    const QList<NodeId> deselected = mSelected;
+    mSelected.clear();
+    for (const NodeId &id : deselected) {
+        QModelIndex ind = asIndex(id);
+        if (ind.isValid()) emit dataChanged(ind, ind);
     }
 }
 
