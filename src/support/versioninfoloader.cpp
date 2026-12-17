@@ -165,13 +165,15 @@ void VersionInfoLoader::distribDownloadFinished(QNetworkReply *reply)
                     }
                     mDistribVersions[id] = date;
                 }
-            } catch (const YAML::ParserException& e) {
+            } catch (const std::exception& e) {     // also e.g. missing or invalid values
                 errorMessage = QString("Error while checking for updates : %1 : when loading : %2")
                                       .arg(e.what(), DistribVersionFile);
             } catch (const std::string& e) {
                 errorMessage = QString("Error while checking for updates : %1 : when loading : %2")
                                       .arg(QString::fromStdString(e), DistribVersionFile);
             }
+            if (!errorMessage.isEmpty())
+                mErrorStrings << errorMessage;
         } else {
             mErrorStrings << reply->errorString();
             errorMessage = "Error while checking the GAMS distrib YAML: " + reply->errorString() + "\n";
@@ -183,6 +185,7 @@ void VersionInfoLoader::distribDownloadFinished(QNetworkReply *reply)
             writeDataToLog(errorMessage.toLatin1());
             writeDataToLog("Processing stopped due to previous error.");
             emit newErrorMessage(errorMessage);
+            emit finished();    // the check is over, errorString() tells about the failure
         }
     };
     mResult = QtConcurrent::run(process);

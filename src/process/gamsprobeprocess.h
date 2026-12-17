@@ -44,7 +44,7 @@ private:
     QString mApplication;
     QProcess mProcess;
     QString mErrorMessage;
-    bool mVerboseOutput;
+    bool mVerboseOutput = false;
 };
 
 }

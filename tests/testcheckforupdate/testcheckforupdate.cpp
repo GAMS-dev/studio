@@ -21,10 +21,16 @@
 #include "checkforupdate.h"
 #include "commonpaths.h"
 
+#include <QNetworkProxy>
 #include <QRegularExpression>
+#include <QScopeGuard>
 
 using namespace gams::studio;
 using namespace gams::studio::support;
+
+// downloading and parsing the release history takes several seconds in a debug build;
+// QSignalSpy::wait() returns as soon as the signal arrives
+static const int DownloadTimeout = 20000;
 
 void TestCheckForUpdateWrapper::initTestCase()
 {
@@ -36,7 +42,7 @@ void TestCheckForUpdateWrapper::testConstructor()
 {
     CheckForUpdate c4u(true);
     QSignalSpy spy(&c4u, &CheckForUpdate::versionInformationAvailable);
-    spy.wait(3000);
+    spy.wait(DownloadTimeout);
 
     QCOMPARE(spy.count(), 1);
     QVERIFY(!c4u.versionInformation().isEmpty());
@@ -54,7 +60,7 @@ void TestCheckForUpdateWrapper::testCheckForUpdate()
 {
     CheckForUpdate c4u(true);
     QSignalSpy spy(&c4u, &CheckForUpdate::versionInformationAvailable);
-    spy.wait(3000);
+    spy.wait(DownloadTimeout);
 
     QCOMPARE(spy.count(), 1);
     QVERIFY(!c4u.versionInformation().isEmpty());
@@ -68,7 +74,7 @@ void TestCheckForUpdateWrapper::testCheckForUpdate()
     QVERIFY(c4u.localStudioVersion() > 0);
 
     c4u.checkForUpdate(true);
-    spy.wait(3000);
+    spy.wait(DownloadTimeout);
 
     QCOMPARE(spy.count(), 2);
     QVERIFY(!c4u.versionInformation().isEmpty());
@@ -80,6 +86,21 @@ void TestCheckForUpdateWrapper::testCheckForUpdate()
     QVERIFY(!c4u.localDistribVersionShort().isEmpty());
     QVERIFY(c4u.remoteDistribVersion() > 0);
     QVERIFY(c4u.localStudioVersion() > 0);
+}
+
+void TestCheckForUpdateWrapper::testCheckForUpdateError()
+{
+    // nothing listens on this port: each download fails
+    QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", 1));
+    auto resetProxy = qScopeGuard([] { QNetworkProxy::setApplicationProxy(QNetworkProxy::NoProxy); });
+    CheckForUpdate c4u(true);
+    QSignalSpy spy(&c4u, &CheckForUpdate::versionInformationAvailable);
+    spy.wait(DownloadTimeout);
+
+    QCOMPARE(spy.count(), 1);
+    QVERIFY(c4u.hasError());
+    QVERIFY(c4u.versionInformation().contains("error"));
+    QVERIFY(c4u.versionInformationShort().isEmpty());
 }
 
 void TestCheckForUpdateWrapper::testLocalDistribVersion()

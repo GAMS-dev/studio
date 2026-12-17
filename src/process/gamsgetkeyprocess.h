@@ -83,7 +83,7 @@ private:
     QString mOnPremCertPath;
     QStringList mLogMessages;
     QStringList mContent;
-    bool mVerboseOutput;
+    bool mVerboseOutput = false;
     QMutex mOutputMutex;
 };
 

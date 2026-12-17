@@ -49,6 +49,9 @@ public:
     ///
     QString versionInformationShort() const;
 
+    /// \brief <c>true</c> if the last download of the version information failed.
+    bool hasError() const;
+
     ///
     /// \brief Get current GAMS distribution version as integer.
     /// \return Latest version integer, like <c>2510</c>.

@@ -61,6 +61,11 @@ QString CheckForUpdate::versionInformationShort() const
     return QString();
 }
 
+bool CheckForUpdate::hasError() const
+{
+    return !mVersionInfoLoader->errorString().isEmpty();
+}
+
 int CheckForUpdate::localDistribVersion() const
 {
     return mLocalDistribVersion;
@@ -111,7 +116,7 @@ void CheckForUpdate::checkForUpdate(bool downloadVersions)
 
 void CheckForUpdate::updateVersionInformation()
 {
-    if (!mVersionInfoLoader->errorString().isEmpty()) {
+    if (hasError()) {
         mStudioVersionInfo = QString();
         mDistribVersionInfo = "<b>An error occured while checking for updates:</b><br/>";
         mDistribVersionInfo += mVersionInfoLoader->errorString();

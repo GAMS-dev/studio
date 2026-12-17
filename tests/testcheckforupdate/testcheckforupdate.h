@@ -40,6 +40,7 @@ private slots:
 
     void testConstructor();
     void testCheckForUpdate();
+    void testCheckForUpdateError();
 
     void testLocalDistribVersion();
     void testLocalDistribVersionShort();

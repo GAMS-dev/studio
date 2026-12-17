@@ -530,6 +530,9 @@ MainWindow::MainWindow(QWidget *parent)
     }
     if (mC4U) {
         connect(mC4U.get(), &support::CheckForUpdate::versionInformationAvailable, this, [this] {
+            // a failed check (e.g. offline) is repeated at the next start instead of after the update interval
+            if (mC4U->hasError() && mC4U->versionInformationShort().isEmpty())
+                return;
             checkForUpdates(mC4U->versionInformationShort());
         });
     }
