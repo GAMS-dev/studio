@@ -199,14 +199,18 @@ void TabBarStyle::drawControl(QStyle::ControlElement element, const QStyleOption
                 }
 
                 // Text
-                QString text = platformGetText(tab->text, tabWidget->widget(tab->tabIndex));
+                // the title is elided without the "*" of a modified file, which is added after it, so it is always seen
+                const QString suffix = platformGetText(QString(), tabWidget->widget(tab->tabIndex));
+                QString text = tab->text;
                 if (isMarkedSystemLog(tabWidget, tab->tabIndex)) {
                     QFont font = painter->font();
                     font.setBold(true);
                     painter->setFont(font);
                 }
                 if (const auto *bar = qobject_cast<const QTabBar *>(widget))
-                    text = painter->fontMetrics().elidedText(text, bar->elideMode(), textRect.width());
+                    text = painter->fontMetrics().elidedText(text, bar->elideMode(),
+                                                             textRect.width() - painter->fontMetrics().horizontalAdvance(suffix));
+                text += suffix;
 
                 painter->setPen(platformGetTextColor(state, selected));
                 QProxyStyle::drawItemText(painter, textRect, Qt::AlignVCenter | Qt::AlignLeft,

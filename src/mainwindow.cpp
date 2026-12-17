@@ -1157,12 +1157,19 @@ void MainWindow::exportLog(QWidget *logWidget)
     if (!isLogWidget(logWidget)) return;
     QString path;
     QString text;
+    QString logFile;        // the complete log, the log view keeps only a part of long logs
+    bool shortened = false;
     if (logWidget == mSyslog) {
         path = CommonPaths::studioDocumentsDir() + "/system.log";
         text = mSyslog->toPlainText();
     } else {
-        // take the text before the dialog is opened: the log may change or be closed meanwhile
-        text = ViewHelper::toTextView(logWidget)->memoryText();
+        logFile = existingLogFile(logWidget);
+        if (logFile.isEmpty()) {
+            // take the text before the dialog is opened: the log may change or be closed meanwhile
+            TextView *view = ViewHelper::toTextView(logWidget);
+            text = view->memoryText();
+            shortened = view->isMemoryTextShortened();
+        }
         if (FileMeta *fm = mFileMetaRepo.fileMeta(logWidget)) {
             QFileInfo fi(fm->location());
             path = fi.path() + "/" + fi.completeBaseName() + ".log";
@@ -1172,14 +1179,31 @@ void MainWindow::exportLog(QWidget *logWidget)
                                                           "Log files (*.log);;All files (" + allFilesFilter + ")");
     if (filePath.isEmpty()) return;
 
-    QFile file(filePath);
-    const QByteArray data = text.toUtf8();
-    bool ok = file.open(QFile::WriteOnly | QFile::Text) && file.write(data) == data.size();
-    file.close();
-    if (ok && file.error() == QFile::NoError)
+    bool ok = true;
+    QString error;
+    if (!logFile.isEmpty()) {
+        if (QFileInfo(logFile) != QFileInfo(filePath)) {   // exported to itself: nothing to do
+            QFile::remove(filePath);    // copy() doesn't overwrite
+            QFile source(logFile);
+            ok = source.copy(filePath);
+            error = source.errorString();
+        }
+    } else {
+        QFile file(filePath);
+        const QByteArray data = text.toUtf8();
+        ok = file.open(QFile::WriteOnly | QFile::Text) && file.write(data) == data.size();
+        file.close();
+        ok = ok && file.error() == QFile::NoError;
+        error = file.errorString();
+    }
+    if (ok) {
+        if (shortened)
+            appendSystemLogWarning("The exported log " + QDir::toNativeSeparators(filePath) + " is shortened: the log view keeps "
+                                   "only a part of long logs. For the complete log, enable \"Always write log to disk\" in Settings, Editor & Log.");
         Application::showFileInFolder(filePath);
-    else
-        appendSystemLogError("Couldn't export log to " + QDir::toNativeSeparators(filePath) + ": " + file.errorString());
+    } else {
+        appendSystemLogError("Couldn't export log to " + QDir::toNativeSeparators(filePath) + ": " + error);
+    }
 }
 
 void MainWindow::initLogContextMenu(TextView *logView)

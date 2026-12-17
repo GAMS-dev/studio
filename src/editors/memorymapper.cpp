@@ -164,6 +164,7 @@ ChunkTextMapper::Chunk *MemoryMapper::addChunk(bool startUnit)
     ++mUnits.last().chunkCount;
     while (mUnits.count() > CKeptRunCount) {
         removeChunk(mUnits.first().firstChunk->nr);
+        mShortened = true;
     }
     return mChunks.last();
 }
@@ -205,6 +206,7 @@ void MemoryMapper::shrinkLog(qint64 minBytes)
     invalidateSize();
     chunk->lineBytes.remove(0, linesToRemove);
     mShrinkLineCount += linesToRemove;
+    mShortened = true;
     if (chunk->lineCount() < chunk->markedRegion.x())
         chunk->markedRegion = QPoint(-1, -1);
     else if (chunk->lineCount() < chunk->markedRegion.y())
@@ -674,6 +676,7 @@ void MemoryMapper::reset()
     while (!mChunks.isEmpty())
         removeChunk(mChunks.last()->nr);
     mUnits.clear();
+    mShortened = false;
     invalidateSize();
     mLineCount = 0;
     ChunkTextMapper::reset();

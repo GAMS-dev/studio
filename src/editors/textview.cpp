@@ -160,6 +160,11 @@ QString TextView::memoryText() const
     return static_cast<MemoryMapper*>(mMapper)->text();
 }
 
+bool TextView::isMemoryTextShortened() const
+{
+    return mMapper->kind() == AbstractTextMapper::memoryMapper && static_cast<MemoryMapper*>(mMapper)->isShortened();
+}
+
 void TextView::scrollSynchronize(int dx, int dy)
 {
     if (dx) scrollHPixels(dx);

@@ -106,6 +106,7 @@ public:
     LogParser *logParser();
     qint64 size() const override;
     QString text() const;
+    bool isShortened() const { return mShortened; }    // lines of the log were dropped to limit the memory
     void startRun() override;
     void endRun() override;
     int firstErrorLine();
@@ -177,6 +178,7 @@ private: // members
     RingBuffer<int> mMarksTail;
     QList<LineRef> mMarkers;
     int mShrinkLineCount = 0;
+    bool mShortened = false;
     QTimer mRunFinishedTimer;
     int mErrCount = 0;
     int mCurrentLstLineRef = -1;
