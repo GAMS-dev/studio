@@ -224,6 +224,7 @@ ChartDialog::ChartDialog(const QString &key, QTableView *tableView, int symbolDi
         mChart->setStyle(style);
         updateControls();
         Settings::settings()->setString(mTypeKey, ChartWidget::styleKey(style));
+        Settings::settings()->save();   // otherwise e.g. opening the settings dialog reloads the previous type
     });
     connect(mSwap, &QCheckBox::toggled, this, &ChartDialog::scheduleRefresh);
     connect(mHorizontal, &QCheckBox::toggled, mChart, &ChartWidget::setHorizontal);

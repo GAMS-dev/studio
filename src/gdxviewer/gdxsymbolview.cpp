@@ -828,6 +828,12 @@ void GdxSymbolView::updateHeatmapButton()
 
 void GdxSymbolView::updateChartButton()
 {
+    // the chart may belong to another view of the same file (a tab and the pinned view): its open state is
+    // kept here, too, so that a state saved by this view does not reopen a closed chart
+    if (mSym && !mChartDialog) {
+        if (const ChartDialog *chart = ChartDialog::find(chartKey()))
+            mChartState = chart->saveState();
+    }
     bool numeric = mSym && (mSym->type() == GMS_DT_PAR || mSym->type() == GMS_DT_VAR || mSym->type() == GMS_DT_EQU);
     bool enabled = numeric && mSym->isLoaded() && mSym->dim() >= 1 && mTableView;
     // the chart of this symbol can always be closed, a new one is only opened below the limit
@@ -881,6 +887,7 @@ void GdxSymbolView::showChartMenu(const QPoint &pos)
         // a new chart starts with the chosen type right away
         const SettingsKey key = mSym->dim() >= 3 ? SettingsKey::skGdxChartTypeHighDim : SettingsKey::skGdxChartTypeLowDim;
         Settings::settings()->setString(key, ChartWidget::styleKey(style));
+        Settings::settings()->save();
     }
     if (!open)
         showChart(true);

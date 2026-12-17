@@ -257,6 +257,7 @@ private:
     struct PaintJob;
     void rerender();                    // the state changed, the chart must be painted again
     void dataChanged();                 // the data or the chart type changed
+    void showAllIfAllHidden();          // all legend labels of the data are hidden: they are shown
     void startPainting();
     void paintingFinished();
     std::shared_ptr<PaintJob> createJob();

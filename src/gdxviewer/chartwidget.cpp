@@ -218,6 +218,23 @@ ChartWidget::~ChartWidget()
     }
 }
 
+void ChartWidget::showAllIfAllHidden()
+{
+    // e.g. a filter of the table leaves only hidden series: the chart would be empty without a hint,
+    // with a single series even without a legend
+    if (is3D() || mHidden.isEmpty())
+        return;
+    const QStringList labels = legendLabels();
+    if (labels.isEmpty())
+        return;
+    for (const QString &label : labels) {
+        if (!mHidden.contains(label))
+            return;
+    }
+    for (const QString &label : labels)
+        mHidden.remove(label);
+}
+
 void ChartWidget::dataChanged()
 {
     // the recorded places refer to the series and categories of the painted data: they are
@@ -400,6 +417,7 @@ void ChartWidget::setData(const ChartData &data)
 {
     mData = data;
     mMessage.clear();
+    showAllIfAllHidden();
     dataChanged();
     rerender();
 }
@@ -408,6 +426,7 @@ void ChartWidget::setStyle(Style style)
 {
     mStyle = style;
     setCursor(is3D() ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    showAllIfAllHidden();
     dataChanged();
     rerender();
 }
