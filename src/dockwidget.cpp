@@ -183,7 +183,7 @@ void DockWidget::updateTitleBar()
 
 void DockWidget::placeSizeGrip()
 {
-    if (!mSizeGrip->isVisible()) return;
+    if (mSizeGrip->isHidden()) return;
     mSizeGrip->adjustSize();
     mSizeGrip->move(width() - mSizeGrip->width(), height() - mSizeGrip->height());
     mSizeGrip->raise();
@@ -273,6 +273,7 @@ void DockWidget::showEvent(QShowEvent *event)
 {
     QDockWidget::showEvent(event);
     updateWindowLevel();
+    placeSizeGrip();
     if (isFloating() && !mFullScreen)
         mFloatRect = geometry();
 }

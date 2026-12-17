@@ -1038,6 +1038,11 @@ void ChartPainter::paintCartesian(QPainter &painter, const QRect &area)
                     painter.setBrush(color);
                     for (const QPointF &p : r)
                         painter.drawEllipse(p, 2.5, 2.5);
+                } else if (r.size() == 1) {
+                    // a point without neighbors has no line: without its marker it would not be seen
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(color);
+                    painter.drawEllipse(r.first(), 2.5, 2.5);
                 }
             }
         }
@@ -1387,15 +1392,31 @@ void ChartPainter::paintNet3D(QPainter &painter, const QRect &area)
             }
         }
     }
-    // a single row or column has no area: mark the data points
-    if (!hasArea) {
-        painter.setPen(Qt::NoPen);
-        for (const HitPoint &hp : std::as_const(mHitPoints)) {
-            if (canceled())
-                return;
-            painter.setBrush(heightColor(heightT(mData.values[hp.series][hp.category])));
-            painter.drawEllipse(hp.pos, 3, 3);
+    // whether a net line or a surface cell goes through the data point
+    auto connected = [&](int s, int c) {
+        const int fs = s * ks, fc = c * kc;
+        if (spline && hasArea) {
+            for (int cs = fs - 1; cs <= fs; ++cs) {
+                for (int cc = fc - 1; cc <= fc; ++cc) {
+                    if (cs >= 0 && cc >= 0 && cs + 1 < nFs && cc + 1 < nFc && cellComplete(cs, cc))
+                        return true;
+                }
+            }
+            return false;
         }
+        auto valid = [&](int s2, int c2) { return s2 >= 0 && c2 >= 0 && s2 < nFs && c2 < nFc && !std::isnan(grid[s2][c2]); };
+        return valid(fs, fc - 1) || valid(fs, fc + 1) || valid(fs - 1, fc) || valid(fs + 1, fc);
+    };
+    // data points without a line or cell are marked, so sparse data is not shown as empty chart;
+    // a single row or column has no area: all its data points are marked
+    painter.setPen(Qt::NoPen);
+    for (const HitPoint &hp : std::as_const(mHitPoints)) {
+        if (canceled())
+            return;
+        if (hasArea && connected(hp.series, hp.category))
+            continue;
+        painter.setBrush(heightColor(heightT(mData.values[hp.series][hp.category])));
+        painter.drawEllipse(hp.pos, 3, 3);
     }
 
     paintHighlights3D(painter, projected, grid, ks, kc);

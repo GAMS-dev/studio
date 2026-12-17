@@ -2962,8 +2962,13 @@ void MainWindow::on_actionGamsHelp_triggered()
 
     if (ui->dockHelpView->isHidden())
         ui->dockHelpView->show();
-    if (!tabifiedDockWidgets(ui->dockHelpView).isEmpty())
+    // a floating help window that is not pinned can be behind the main window
+    if (ui->dockHelpView->isFloating()) {
         ui->dockHelpView->raise();
+        ui->dockHelpView->activateWindow();
+    } else if (!tabifiedDockWidgets(ui->dockHelpView).isEmpty()) {
+        ui->dockHelpView->raise();
+    }
 #endif
 }
 
@@ -2977,8 +2982,13 @@ void MainWindow::on_actionStudioHelp_triggered()
 
     if (ui->dockHelpView->isHidden())
         ui->dockHelpView->show();
-    if (!tabifiedDockWidgets(ui->dockHelpView).isEmpty())
+    // a floating help window that is not pinned can be behind the main window
+    if (ui->dockHelpView->isFloating()) {
         ui->dockHelpView->raise();
+        ui->dockHelpView->activateWindow();
+    } else if (!tabifiedDockWidgets(ui->dockHelpView).isEmpty()) {
+        ui->dockHelpView->raise();
+    }
 #endif
 }
 

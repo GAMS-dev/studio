@@ -622,16 +622,9 @@ GdxSymbolTableModel *GdxViewer::gdxSymbolTable() const
 
 void GdxViewer::saveDelete()
 {
-    GdxSymbol *sym = selectedSymbol();
-    if (sym && !sym->isLoaded()) {  // we are currently loading a symbol
-        connect(sym, &GdxSymbol::loadFinished, this, [this](){ deleteLater(); });
-        connect(sym, &GdxSymbol::loadPaused, this, [this](){ deleteLater(); });
-        sym->stopLoadingData();
-        if (sym->isLoaded()) // check if loading has finished in the meantime
-            deleteLater();
-    } else {
-        deleteLater();
-    }
+    // the destructor stops all loading threads and waits for them (see freeSymbols()); waiting for the
+    // selected symbol here never ended for an alias, whose target is loaded instead
+    deleteLater();
 }
 
 GdxViewerState *GdxViewer::state() const
