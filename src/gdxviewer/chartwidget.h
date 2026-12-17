@@ -33,6 +33,7 @@
 #include <QList>
 #include <QPainterPath>
 #include <QPointF>
+#include <QLineF>
 #include <QStringList>
 #include <QVariantMap>
 
@@ -94,6 +95,10 @@ protected:
         int series;         // >= 0 for a line along the categories
         int category;       // >= 0 for a line along the series
     };
+    struct HitLine {        // a segment of a line in line and area charts
+        QLineF line;
+        int series;
+    };
     struct LegendEntry {
         QRect rect;         // the whole entry
         QRect swatch;       // the color square: click changes the color, a click on the name the highlight
@@ -139,6 +144,7 @@ protected:
     QList<HitPoint> mHitPoints;
     QList<HitRegion> mHitRegions;
     QList<HitSegment> mHitSegments;
+    QList<HitLine> mHitLines;
     QList<LegendEntry> mLegendEntries;
     // a legend with more entries than fit can be scrolled with the wheel or the lines showing the hidden ones
     QRect mLegendRect;
@@ -224,13 +230,17 @@ public:
     void resetView();       // the 3D view and the zoom of 2D charts
     QVariantMap saveView() const;               // zoom, rotation, hidden legend labels, and colors
     void restoreView(const QVariantMap &map);
-    QImage toImage();                           // the chart painted now, with an opaque background
+    // the current chart with an opaque background, null if a new image is being painted (see painted())
+    QImage currentImage();
     bool isPainting() const;                    // a new image of the chart is pending
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
     using ChartPainter::isHidden;
+
+signals:
+    void painted();                             // a new image of the chart is shown
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -249,10 +259,12 @@ private:
     void dataChanged();                 // the data or the chart type changed
     void startPainting();
     void paintingFinished();
-    std::shared_ptr<PaintJob> createJob(bool opaque);
+    std::shared_ptr<PaintJob> createJob();
+    void paintLegendOverlay(QPainter &painter);
 
     void zoom2D(const QPointF &pos, double factor, bool values);
     bool hitAt(const QPointF &pos, int &series, int &category) const;
+    bool isOnLegend(const QPoint &pos) const;   // legend, its scroll lines, or the 3D color bar
     void handleClick(const QPointF &pos);
     void toggleHighlight(const QString &label);
     void toggleHidden(const QString &label);

@@ -45,6 +45,7 @@ class GdxViewer;
 class GdxSymbol;
 class GdxSymbolTableModel;
 class GdxSymbolView;
+class GdxSymbolViewState;
 
 class GdxViewer : public AbstractView
 {
@@ -90,7 +91,7 @@ private slots:
     void on_pbExport_clicked();
 
 private:
-    void loadSymbol(GdxSymbol* selectedSymbol);
+    void loadSymbol(GdxSymbol *selectedSymbol, GdxSymbolView *symView, GdxSymbolViewState *symViewState);  // runs in a thread
     void startLoading(GdxSymbol *symbol);
     void copySelectionToClipboard();
     int init(bool quiet = false);

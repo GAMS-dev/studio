@@ -52,6 +52,9 @@ namespace gdxviewer {
 
 namespace {
 
+// the table cells read for a chart at most, including empty ones, unless more records are allowed by the settings
+const qint64 MaxVisitedCells = 1000000;
+
 // all chart dialogs, to count the open ones
 QList<ChartDialog*> &charts()
 {
@@ -228,6 +231,10 @@ ChartDialog::ChartDialog(const QString &key, QTableView *tableView, int symbolDi
         mChart->setCurve(ChartWidget::Curve(mCurve->currentData().toInt()));
     });
     connect(mCopyButton, &QPushButton::clicked, this, &ChartDialog::copyImage);
+    connect(mChart, &ChartWidget::painted, this, [this]() {
+        if (mCopyPending)
+            copyImage();
+    });
     connect(mHintButton, &QToolButton::toggled, this, &ChartDialog::showHints);
 
 
@@ -497,7 +504,8 @@ bool ChartDialog::eventFilter(QObject *watched, QEvent *event)
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonDblClick:
     case QEvent::Wheel:
-        if (watched != mHintButton)
+        // the window gets the event before the widget does: only the widget tells whether it is the button
+        if (watched->isWidgetType() && watched != mHintButton)
             mHintButton->setChecked(false);
         break;
     case QEvent::KeyPress:
@@ -588,7 +596,7 @@ void ChartDialog::connectModel(QAbstractItemModel *model)
     connect(mModel, &QAbstractItemModel::modelReset, this, &ChartDialog::scheduleRefresh);
     connect(mModel, &QAbstractItemModel::layoutChanged, this, &ChartDialog::scheduleRefresh);
     connect(mModel, &QAbstractItemModel::dataChanged, this, &ChartDialog::scheduleRefresh);
-    connect(mModel, &QAbstractItemModel::headerDataChanged, this, &ChartDialog::scheduleRefresh);
+    // not headerDataChanged: the table model emits it to repaint the headers, e.g. whenever the table is scrolled
 }
 
 ChartData ChartDialog::collectData() const
@@ -628,16 +636,20 @@ ChartData ChartDialog::collectData() const
     // reading many records takes long: it stops at the limit of the settings
     const int maxRecords = qMax(1, Settings::settings()->toInt(skGdxChartMaxRecords));
     int records = 0;
+    // looking up the empty cells of a sparse table takes time as well
+    const qint64 maxCells = qMax(qint64(maxRecords), MaxVisitedCells);
+    qint64 cells = 0;
     bool cropped = false;
     const double nan = std::numeric_limits<double>::quiet_NaN();
     for (int s = 0; s < nSer && !cropped; ++s) {
         QList<double> values(nCat, nan);
         QList<QString> texts(nCat);
         for (int c = 0; c < nCat; ++c) {
-            if (records >= maxRecords) {
+            if (records >= maxRecords || cells >= maxCells) {
                 cropped = true;
                 break;
             }
+            ++cells;
             int row = swap ? serSections.at(s) : catSections.at(c);
             int col = swap ? catSections.at(c) : serSections.at(s);
             QModelIndex index = model->index(row, col);
@@ -648,7 +660,7 @@ ChartData ChartDialog::collectData() const
             double v = raw.toDouble();
             if (v == GMS_SV_EPS) {
                 v = 0.0;
-            } else if (v == GMS_SV_UNDEF || v == GMS_SV_NA || v == GMS_SV_PINF || v == GMS_SV_MINF) {
+            } else if (v >= GMS_SV_UNDEF) {     // all other special values, including acronyms
                 ++specialValues;
                 continue;
             }
@@ -671,11 +683,14 @@ ChartData ChartDialog::collectData() const
     if (serSections.size() > nSer)
         data.notes << QString("Showing the first %L1 of %L2 %3 (see Max columns in Settings, GDX Viewer).")
                           .arg(nSer).arg(serSections.size()).arg(swap ? "rows" : "columns");
-    if (cropped)
+    if (cropped && records < maxRecords)
+        data.notes << QString("Reading stopped after %L1 table cells, most of them empty. The rest is not shown (see Max rows and Max columns in Settings, GDX Viewer).")
+                          .arg(cells);
+    else if (cropped)
         data.notes << QString("Reading stopped after %L1 records, the rest is not shown (see Max records in Settings, GDX Viewer).")
                           .arg(records);
     if (specialValues > 0)
-        data.notes << QString("%L1 special values (INF, -INF, NA, UNDEF) are not shown; EPS is shown as 0.").arg(specialValues);
+        data.notes << QString("%L1 special values (INF, -INF, NA, UNDEF, acronyms) are not shown; EPS is shown as 0.").arg(specialValues);
     return data;
 }
 
@@ -683,8 +698,17 @@ void ChartDialog::copyImage()
 {
     // an opaque image: pixmaps from grab() can carry an alpha channel that some
     // Windows applications paste as black background or not at all
+    // the shown image is copied; if a new one is being painted, it is copied when it is ready
+    const QImage image = mChart->currentImage();
+    if (image.isNull()) {
+        mCopyPending = true;
+        mCopyButton->setText("Copying...");
+        mChart->update();
+        return;
+    }
+    mCopyPending = false;
     mCopyAttempt = 0;
-    setClipboardImage(mChart->toImage());
+    setClipboardImage(image);
 }
 
 QMimeData *ChartDialog::createImageMimeData(const QImage &image)

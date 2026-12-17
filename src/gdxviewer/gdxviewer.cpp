@@ -155,6 +155,7 @@ GdxSymbol *GdxViewer::selectedSymbol()
 void GdxViewer::createSymbolView(GdxSymbol *sym, int symbolIndex)
 {
     GdxSymbolView* symView = new GdxSymbolView(this);
+    symView->setViewer(this);
     symView->setHeaderControlsVisible(mHeaderControlsVisible);
     const auto headers = symView->headers();
     for (QHeaderView *header : headers) {
@@ -280,21 +281,20 @@ bool GdxViewer::dragInProgress()
 void GdxViewer::startLoading(GdxSymbol *symbol)
 {
     mLoading.removeIf([](const QFuture<void> &future) { return future.isFinished(); });
-    mLoading << QtConcurrent::run(&GdxViewer::loadSymbol, this, symbol);
+    // the thread must not access mState and mSymbolViews, which may change meanwhile. The view is deleted after the thread
+    // has finished, and the state of the symbol after it has been applied, which follows the loading.
+    GdxSymbolView *symView = symbolViewByName(symbol->name());
+    GdxSymbolViewState *symViewState = mState ? mState->symbolViewState(symbol->name()) : nullptr;
+    mLoading << QtConcurrent::run(&GdxViewer::loadSymbol, this, symbol, symView, symViewState);
 }
 
-void GdxViewer::loadSymbol(GdxSymbol* selectedSymbol)
+void GdxViewer::loadSymbol(GdxSymbol *selectedSymbol, GdxSymbolView *symView, GdxSymbolViewState *symViewState)
 {
     bool ok = selectedSymbol->loadData();
     if (ok) {
         QString symName = selectedSymbol->name();
-        GdxSymbolView* symView = symbolViewByName(symName);
-        if (symView) {
-            if (mState && mState->symbolViewState(symName)) {
-                GdxSymbolViewState* symViewState = mState->symbolViewState(symName);
-                symView->applyFilters(symViewState);
-            }
-        }
+        if (symView && symViewState)
+            symView->applyFilters(symViewState);
         QTimer::singleShot(0,this, [this, symName](){
             // the file may have been released or reloaded in the meantime
             GdxSymbol* selectedSymbolNew = mGdxSymbolTable ? mGdxSymbolTable->getSymbolByName(symName) : nullptr;
@@ -414,6 +414,12 @@ void GdxViewer::freeSymbols()
     disconnect(ui->tvSymbols->selectionModel(), &QItemSelectionModel::selectionChanged, this, &GdxViewer::updateSelectedSymbol);
     ui->tvSymbols->setModel(nullptr);
 
+    // the views go first: deleting one with a chart updates the others, which access their symbol
+    const QList<GdxSymbolView*> views = mSymbolViews;
+    mSymbolViews.clear();
+    for (GdxSymbolView* view : views)
+        delete view;
+
     QMutexLocker locker(mGdxMutex);
     if(mGdxSymbolTable) {
         delete mGdxSymbolTable;
@@ -421,10 +427,6 @@ void GdxViewer::freeSymbols()
     }
     gdxClose(mGdx);
     locker.unlock();
-
-    for (GdxSymbolView* view : std::as_const(mSymbolViews))
-        delete view;
-    mSymbolViews.clear();
     mIsInitialized = false;
 }
 
@@ -540,10 +542,13 @@ void GdxViewer::restoreCharts()
         if (!ChartDialog::isOpen(it.value()->chartState())) continue;
         GdxSymbol *symbol = mGdxSymbolTable->getSymbolByName(it.key());
         const int index = symbol ? int(mGdxSymbolTable->gdxSymbols().indexOf(symbol)) : -1;
-        if (index < 0 || mSymbolViews.at(index)) continue;  // the view of the selected symbol is loading already
+        if (index < 0) continue;
+        // also if the view of the selected symbol is loading already: selecting another symbol must not stop it
+        if (!mChartSymbols.contains(symbol))
+            mChartSymbols << symbol;
+        if (mSymbolViews.at(index)) continue;
         createSymbolView(symbol, index);
         mSymbolViews.at(index)->hide();
-        mChartSymbols << symbol;
         startLoading(symbol);
     }
 }

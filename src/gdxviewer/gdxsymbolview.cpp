@@ -232,6 +232,11 @@ GdxSymbolView::~GdxSymbolView()
     delete ui;
 }
 
+void GdxSymbolView::setViewer(GdxViewer *viewer)
+{
+    mViewer = viewer;
+}
+
 bool GdxSymbolView::event(QEvent *event)
 {
     if (event->type() == QEvent::FontChange) {
@@ -853,17 +858,22 @@ void GdxSymbolView::showChartMenu(const QPoint &pos)
         return;
     const bool open = mChartDialog && mChartDialog->isOpen();
     const ChartWidget::Style current = open ? mChartDialog->chartStyle() : ChartDialog::defaultStyle(mSym->dim());
-    QMenu menu(this);
-    menu.setToolTipsVisible(true);
-    menu.addSection(open ? "Change the chart type" : "Show the chart as");
+    // the file may be released while the menu is open, which deletes this view and the menu
+    const QPointer<GdxSymbolView> self(this);
+    QMenu *menu = new QMenu(this);
+    menu->setToolTipsVisible(true);
+    menu->addSection(open ? "Change the chart type" : "Show the chart as");
     for (ChartWidget::Style style : ChartWidget::styles()) {
-        QAction *action = menu.addAction(ChartWidget::styleName(style));
+        QAction *action = menu->addAction(ChartWidget::styleName(style));
         action->setCheckable(true);
         action->setChecked(style == current);
         action->setToolTip(ChartDialog::styleDescription(style));
         action->setData(int(style));
     }
-    QAction *chosen = menu.exec(ui->pbChart->mapToGlobal(pos));
+    QAction *chosen = menu->exec(ui->pbChart->mapToGlobal(pos));
+    if (!self)
+        return;
+    menu->deleteLater();
     if (!chosen)
         return;
     const ChartWidget::Style style = ChartWidget::Style(chosen->data().toInt());
@@ -890,11 +900,7 @@ void GdxSymbolView::toggleChart(bool checked)
 
 QString GdxSymbolView::chartKey() const
 {
-    for (QWidget *w = parentWidget(); w; w = w->parentWidget()) {
-        if (GdxViewer *viewer = qobject_cast<GdxViewer*>(w))
-            return viewer->gdxFile() + '|' + mSym->name();
-    }
-    return mSym->name();
+    return mViewer->gdxFile() + '|' + mSym->name();
 }
 
 /// \brief Opens the chart of this symbol.
@@ -904,18 +910,14 @@ void GdxSymbolView::showChart(bool activate)
     if (!(mChartDialog && mChartDialog->isOpen()) && ChartDialog::limitReached())
         return;
     if (!mChartDialog) {
-        mChartDialog = new ChartDialog(chartKey(), ui->tvTableView, mSym->dim(), qobject_cast<QMainWindow*>(window()));
+        mChartDialog = new ChartDialog(chartKey(), ui->tvTableView, mSym->dim(), qobject_cast<QMainWindow*>(mViewer->window()));
         if (mChartState.isEmpty())
             mChartDialog->place(Settings::settings()->toBool(skGdxChartFloating));
         else
             mChartDialog->restoreState(mChartState);
     }
     // window title and tab name: the project and the symbol
-    QString project;
-    for (QWidget *w = parentWidget(); w && project.isEmpty(); w = w->parentWidget()) {
-        if (GdxViewer *viewer = qobject_cast<GdxViewer*>(w))
-            project = viewer->projectName();
-    }
+    const QString project = mViewer->projectName();
     mChartDialog->setWindowTitle(project.isEmpty() ? mSym->name() : project + " - " + mSym->name());
     mChartDialog->setTableViewActive(mTableView);
     if (activate) {

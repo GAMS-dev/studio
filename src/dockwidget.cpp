@@ -339,10 +339,14 @@ void DockWidget::applyNativeWindowLevel()
     const LONG_PTR newStyle = onTop ? (exStyle & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW
                                     : (exStyle & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
     if (newStyle != exStyle) {
-        // the taskbar only notices the changed style when the window is shown again
+        // the taskbar only notices the changed style when the window is shown again. Hiding the active window
+        // activates another one, so it needs to be activated again
+        const bool active = GetForegroundWindow() == hwnd;
         ShowWindow(hwnd, SW_HIDE);
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, newStyle);
-        ShowWindow(hwnd, SW_SHOWNA);
+        ShowWindow(hwnd, active ? SW_SHOW : SW_SHOWNA);
+        if (active && GetForegroundWindow() != hwnd)
+            SetForegroundWindow(hwnd);
     }
     // in front of all windows, or a normal window that goes behind others when they are activated
     SetWindowPos(hwnd, onTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,

@@ -21,11 +21,19 @@
 #include <QTimer>
 #include <QMainWindow>
 #include <QTableView>
+#include <QLabel>
+#include <QMenu>
+#include <QPushButton>
+#include <QToolButton>
 #include <commonpaths.h>
 
 // add necessary includes here
 #include <settings.h>
 #include <gdxviewer/gdxviewer.h>
+#include <gdxviewer/gdxsymbol.h>
+#include <gdxviewer/gdxsymboltablemodel.h>
+#include <gdxviewer/gdxsymbolview.h>
+#include <gdxviewer/gdxviewerstate.h>
 #include <gdxviewer/gdxsymbolviewstate.h>
 #include <gdxviewer/chartdialog.h>
 
@@ -46,9 +54,15 @@ private slots:
     void test_createGdxViewer();
     void test_export();
     void test_chartState();
+    void test_chartHints();
+    void test_releaseWithCharts();
+    void test_releaseWithChartMenu();
+    void test_restoreCharts();
 
 private:
     void createGdxFile(QString model);
+    GdxViewer *openViewer(QMainWindow &main);
+    ChartDialog *openChart(GdxViewer *viewer, const QString &symbol);
 
 };
 
@@ -134,6 +148,119 @@ void TestGdxViewer::test_chartState()
     chart.close();
     QCOMPARE(chart.saveState().value("type").toString(), QString("pie"));
     QCOMPARE(chart.saveState().value("area").toInt(), int(Qt::BottomDockWidgetArea));
+}
+
+GdxViewer *TestGdxViewer::openViewer(QMainWindow &main)
+{
+    const QString file = QDir::toNativeSeparators(QDir(CommonPaths::defaultWorkingDir(true)).absoluteFilePath("trnsport.gdx"));
+    GdxViewer *viewer = new GdxViewer(file, CommonPaths::systemDir(), "utf-8");
+    main.setCentralWidget(viewer);
+    main.resize(900, 600);
+    main.show();
+    return viewer;
+}
+
+ChartDialog *TestGdxViewer::openChart(GdxViewer *viewer, const QString &symbol)
+{
+    QTableView *symbols = viewer->findChild<QTableView*>("tvSymbols");
+    for (int row = 0; row < symbols->model()->rowCount(); ++row) {
+        if (symbols->model()->index(row, 1).data().toString() == symbol)
+            symbols->selectRow(row);
+    }
+    GdxSymbol *sym = viewer->gdxSymbolTable()->getSymbolByName(symbol);
+    GdxSymbolView *view = viewer->symbolViewByName(symbol);
+    if (!view || !QTest::qWaitFor([&]() { return sym->isLoaded() && view->stateInitialized(); }))
+        return nullptr;
+    if (!view->isTableViewActive())
+        view->findChild<QPushButton*>("pbToggleView")->click();
+    view->findChild<QPushButton*>("pbChart")->click();
+    return ChartDialog::find(viewer->gdxFile() + '|' + symbol);
+}
+
+void TestGdxViewer::test_chartHints()
+{
+    QMainWindow main;
+    QTableView table;
+    ChartDialog chart("test.gdx|hints", &table, 2, &main);
+    chart.setFloating(true);
+    chart.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&chart));
+    QToolButton *button = nullptr;
+    const auto buttons = chart.findChildren<QToolButton*>();
+    for (QToolButton *b : buttons)
+        if (b->text() == "?") button = b;
+    QVERIFY(button);
+    // the events are sent to the window, like real ones, which passes them on to the button
+    const QPoint pos = button->mapTo(&chart, button->rect().center());
+    QTest::mouseClick(chart.windowHandle(), Qt::LeftButton, Qt::NoModifier, pos);
+    QVERIFY(button->isChecked());
+    QTest::mouseClick(chart.windowHandle(), Qt::LeftButton, Qt::NoModifier, pos);
+    QVERIFY(!button->isChecked());
+}
+
+void TestGdxViewer::test_releaseWithCharts()
+{
+    createGdxFile("trnsport");
+    QMainWindow main;
+    GdxViewer *viewer = openViewer(main);
+    QVERIFY(openChart(viewer, "a"));
+    QVERIFY(openChart(viewer, "d"));
+    QCOMPARE(ChartDialog::openCount(), 2);
+    // deleting the view of one chart notifies the views of the others
+    viewer->releaseFile();
+    QCOMPARE(ChartDialog::openCount(), 0);
+    delete viewer;
+}
+
+void TestGdxViewer::test_releaseWithChartMenu()
+{
+    createGdxFile("trnsport");
+    QMainWindow main;
+    GdxViewer *viewer = openViewer(main);
+    ChartDialog *chart = openChart(viewer, "d");
+    QVERIFY(chart);
+    ChartWidget *widget = chart->findChild<ChartWidget*>();
+    QVERIFY(widget);
+    bool menuOpen = false;
+    QTimer::singleShot(200, viewer, [&]() {
+        menuOpen = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        viewer->releaseFile();
+    });
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), widget->mapToGlobal(QPoint(10, 10)));
+    QApplication::sendEvent(widget, &event);
+    QVERIFY(menuOpen);
+    QCOMPARE(ChartDialog::openCount(), 0);
+    delete viewer;
+}
+
+void TestGdxViewer::test_restoreCharts()
+{
+    createGdxFile("trnsport");
+    QVariantMap state;
+    {
+        QMainWindow main;
+        GdxViewer *viewer = openViewer(main);
+        QVERIFY(openChart(viewer, "a"));
+        QVERIFY(openChart(viewer, "d"));
+        viewer->releaseFile();      // saves the state
+        viewer->state()->write(state);
+        delete viewer;
+    }
+    QMainWindow main;
+    GdxViewer *viewer = openViewer(main);
+    viewer->readState(state);
+    // the selected symbols change before the charts are opened: the view of a deselected one has no parent
+    QTableView *symbols = viewer->findChild<QTableView*>("tvSymbols");
+    for (int row = 1; row < symbols->model()->rowCount(); ++row)
+        symbols->selectRow(row);
+    QTRY_COMPARE(ChartDialog::openCount(), 2);
+    for (const QString &symbol : {"a", "d"}) {
+        ChartDialog *chart = ChartDialog::find(viewer->gdxFile() + '|' + symbol);
+        QVERIFY(chart);
+        QCOMPARE(chart->parentWidget(), &main);
+    }
+    delete viewer;
+    QCOMPARE(ChartDialog::openCount(), 0);
 }
 
 void TestGdxViewer::test_export()

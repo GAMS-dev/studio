@@ -4086,6 +4086,10 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // leave distraction free mode before exiting so we do not lose widget states
     if (ui->actionDistraction_Free_Mode->isChecked())
         ui->actionDistraction_Free_Mode->setChecked(false);
+    // leave the full screen view of floating dock windows, so that their normal size is stored
+    const QList<DockWidget*> docks = findChildren<DockWidget*>();
+    for (DockWidget *dock : docks)
+        dock->setFullScreenView(false);
 
     PExProjectNode *project = currentProject();
     if (project) project->addRunParametersHistory(mGamsParameterEditor->getCurrentCommandLineData());

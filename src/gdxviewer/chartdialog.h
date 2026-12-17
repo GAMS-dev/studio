@@ -132,6 +132,7 @@ private:
     QLabel *mHintPopup = nullptr;
     QTimer mCopyFeedback;
     int mCopyAttempt = 0;
+    bool mCopyPending = false;      // copied when the chart is painted
     QTimer mRefreshTimer;
     bool mTableViewActive = true;
     bool mRaisePending = false;

@@ -45,6 +45,7 @@ class GdxSymbol;
 class NestedHeaderView;
 class HeatmapDelegate;
 class ChartDialog;
+class GdxViewer;
 
 class GdxSymbolView : public QWidget
 {
@@ -55,6 +56,8 @@ public:
 
     explicit GdxSymbolView(QWidget *parent = nullptr);
     ~GdxSymbolView() override;
+
+    void setViewer(GdxViewer *viewer);
 
     QList<QStringList> pendingUncheckedLabels() const;
     GdxSymbol *sym() const;
@@ -124,6 +127,7 @@ private:
     static const int RESERVE_PIXELS = 32768;  // 2^15
 
     Ui::GdxSymbolView *ui;
+    GdxViewer *mViewer = nullptr;   // the owner; not always a parent: the view of a deselected symbol has none
     GdxSymbol *mSym = nullptr;
     TableViewModel* mTvModel = nullptr;
     TableViewDomainModel* mTvDomainModel = nullptr;
