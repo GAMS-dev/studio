@@ -204,6 +204,7 @@ SettingsDialog::SettingsDialog(MainWindow *parent)
     connect(ui->sb_gdxChartMaxOpen, QOverload<int>::of(&QSpinBox::valueChanged), this, &SettingsDialog::setModified);
     connect(ui->sb_gdxChartMaxCategories, QOverload<int>::of(&QSpinBox::valueChanged), this, &SettingsDialog::setModified);
     connect(ui->sb_gdxChartMaxSeries, QOverload<int>::of(&QSpinBox::valueChanged), this, &SettingsDialog::setModified);
+    connect(ui->sb_gdxChartMaxRecords, QOverload<int>::of(&QSpinBox::valueChanged), this, &SettingsDialog::setModified);
     connect(ui->rb_decSepStudio, &QRadioButton::toggled, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepLocale, &QRadioButton::toggled, this, &SettingsDialog::setModified);
     connect(ui->rb_decSepCustom, &QRadioButton::toggled, this, &SettingsDialog::setModified);
@@ -333,6 +334,7 @@ void SettingsDialog::loadSettings()
     ui->sb_gdxChartMaxOpen->setValue(mSettings->toInt(skGdxChartMaxOpen));
     ui->sb_gdxChartMaxCategories->setValue(mSettings->toInt(skGdxChartMaxCategories));
     ui->sb_gdxChartMaxSeries->setValue(mSettings->toInt(skGdxChartMaxSeries));
+    ui->sb_gdxChartMaxRecords->setValue(mSettings->toInt(skGdxChartMaxRecords));
     int decimalSeparator = mSettings->toInt(skGdxDecSepCopy);
     switch (decimalSeparator) {
         case 0: ui->rb_decSepStudio->setChecked(true); break;
@@ -520,6 +522,7 @@ void SettingsDialog::saveSettings()
     mSettings->setInt(skGdxChartMaxOpen, ui->sb_gdxChartMaxOpen->value());
     mSettings->setInt(skGdxChartMaxCategories, ui->sb_gdxChartMaxCategories->value());
     mSettings->setInt(skGdxChartMaxSeries, ui->sb_gdxChartMaxSeries->value());
+    mSettings->setInt(skGdxChartMaxRecords, ui->sb_gdxChartMaxRecords->value());
     int decimalSeparator = 0;
     if (ui->rb_decSepStudio->isChecked())
         decimalSeparator = 0;

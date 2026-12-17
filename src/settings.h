@@ -173,6 +173,7 @@ enum SettingsKey {
     skGdxChartMaxOpen,
     skGdxChartMaxCategories,
     skGdxChartMaxSeries,
+    skGdxChartMaxRecords,
 
     // MIRO settings page
     skMiroInstallPath,

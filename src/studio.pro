@@ -75,6 +75,7 @@ DEFINES += QT_DEPRECATED_WARNINGS
 
 SOURCES += \
     abstractview.cpp \
+    dockwidget.cpp \
     application.cpp \
     autosavehandler.cpp \
     checkmenu.cpp \
@@ -327,6 +328,7 @@ SOURCES += \
 
 HEADERS += \
     abstractview.h \
+    dockwidget.h \
     application.h \
     autosavehandler.h \
     checkmenu.h \

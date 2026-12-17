@@ -1039,7 +1039,7 @@
           <item row="0" column="3">
            <widget class="QLabel" name="la_gdxChartMaxCategories">
             <property name="text">
-             <string>Maximal rows:</string>
+             <string>Max rows:</string>
             </property>
            </widget>
           </item>
@@ -1065,7 +1065,7 @@
           <item row="1" column="3">
            <widget class="QLabel" name="la_gdxChartMaxSeries">
             <property name="text">
-             <string>Maximal columns:</string>
+             <string>Max columns:</string>
             </property>
            </widget>
           </item>
@@ -1085,6 +1085,32 @@
             </property>
             <property name="value">
              <number>100</number>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="3">
+           <widget class="QLabel" name="la_gdxChartMaxRecords">
+            <property name="text">
+             <string>Max records:</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="4">
+           <widget class="QSpinBox" name="sb_gdxChartMaxRecords">
+            <property name="toolTip">
+             <string>The most records read for a chart, as reading many records can take very long. Reading stops there and a note below the chart tells about it</string>
+            </property>
+            <property name="minimum">
+             <number>100</number>
+            </property>
+            <property name="maximum">
+             <number>100000000</number>
+            </property>
+            <property name="singleStep">
+             <number>10000</number>
+            </property>
+            <property name="value">
+             <number>50000</number>
             </property>
            </widget>
           </item>
@@ -1117,7 +1143,7 @@
           <item row="1" column="6">
            <widget class="QLabel" name="la_gdxChartMaxOpen">
             <property name="text">
-             <string>Maximal open charts:</string>
+             <string>Max open charts:</string>
             </property>
            </widget>
           </item>

@@ -31,6 +31,7 @@ SOURCES += \
     $$SRCPATH/gdxviewer/gdxviewer.cpp \
     $$SRCPATH/gdxviewer/gdxviewerstate.cpp \
     $$SRCPATH/gdxviewer/chartdialog.cpp \
+    $$SRCPATH/dockwidget.cpp \
     $$SRCPATH/gdxviewer/chartwidget.cpp \
     $$SRCPATH/gdxviewer/heatmapdelegate.cpp \
     $$SRCPATH/gdxviewer/labelfilterdelegate.cpp \
@@ -81,6 +82,7 @@ HEADERS += \
     $$SRCPATH/gdxviewer/gdxviewer.h \
     $$SRCPATH/gdxviewer/gdxviewerstate.h \
     $$SRCPATH/gdxviewer/chartdialog.h \
+    $$SRCPATH/dockwidget.h \
     $$SRCPATH/gdxviewer/chartwidget.h \
     $$SRCPATH/gdxviewer/heatmapdelegate.h \
     $$SRCPATH/gdxviewer/labelfilterdelegate.h \

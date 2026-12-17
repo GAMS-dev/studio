@@ -20,7 +20,8 @@
 #ifndef GAMS_STUDIO_GDXVIEWER_CHARTDIALOG_H
 #define GAMS_STUDIO_GDXVIEWER_CHARTDIALOG_H
 
-#include <QDockWidget>
+#include "chartwidget.h"
+#include "dockwidget.h"
 #include <QPointer>
 #include <QTimer>
 #include <QVariantMap>
@@ -32,7 +33,6 @@ class QComboBox;
 class QCheckBox;
 class QPushButton;
 class QToolButton;
-class QSizeGrip;
 class QMainWindow;
 class QLabel;
 class QImage;
@@ -42,7 +42,6 @@ namespace gams {
 namespace studio {
 namespace gdxviewer {
 
-class ChartWidget;
 struct ChartData;
 
 ///
@@ -65,7 +64,7 @@ private:
 /// It follows changes of the table view (pivoting, filters, squeezed defaults) while open.
 /// It is docked to the right area of the main window or floating.
 ///
-class ChartDialog : public QDockWidget
+class ChartDialog : public DockWidget
 {
     Q_OBJECT
 
@@ -87,12 +86,16 @@ public:
     void restoreState(const QVariantMap &state);    // everything but whether it is open
     void showRestored(bool current);                // shows the chart without taking the focus or hiding the current tab
     void setTableViewActive(bool active);
+    ChartWidget::Style chartStyle() const;
+    void setChartStyle(ChartWidget::Style style);
+    // the type a new chart of a symbol with this dimension starts with
+    static ChartWidget::Style defaultStyle(int symbolDim);
+    static QString styleDescription(ChartWidget::Style style);   // tooltip text
 
 public slots:
     void scheduleRefresh();
 
 protected:
-    bool event(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
@@ -104,9 +107,6 @@ private slots:
     void copyImage();
 
 private:
-    QWidget *createTitleBar();
-    void setStayOnTop(bool onTop);
-    void updateWindowLevel();
     void rememberPlace();
     void raiseTab();
     bool isCurrentTab() const;
@@ -127,12 +127,9 @@ private:
     QCheckBox *mSwap;
     QCheckBox *mHorizontal;
     QComboBox *mCurve;
-    QLabel *mTitle;
-    QToolButton *mOnTop;
     QPushButton *mCopyButton;
     QToolButton *mHintButton = nullptr;
     QLabel *mHintPopup = nullptr;
-    QSizeGrip *mSizeGrip = nullptr;
     QTimer mCopyFeedback;
     int mCopyAttempt = 0;
     QTimer mRefreshTimer;
@@ -141,7 +138,6 @@ private:
     QVariantMap mRestoring;                                 // the state to be restored until this is completed
     Qt::DockWidgetArea mArea = Qt::RightDockWidgetArea;     // the recent place when docked
     QSize mDockSize;
-    QRect mFloatRect;                                       // the recent place when floating
     SettingsKey mTypeKey;
 };
 

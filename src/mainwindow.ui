@@ -397,7 +397,7 @@
     <bool>false</bool>
    </property>
   </widget>
-  <widget class="QDockWidget" name="dockProjectView">
+  <widget class="gams::studio::DockWidget" name="dockProjectView">
    <property name="sizePolicy">
     <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
      <horstretch>1</horstretch>
@@ -589,7 +589,7 @@
     </layout>
    </widget>
   </widget>
-  <widget class="QDockWidget" name="dockProcessLog">
+  <widget class="gams::studio::DockWidget" name="dockProcessLog">
    <property name="enabled">
     <bool>true</bool>
    </property>
@@ -665,7 +665,7 @@
     </layout>
    </widget>
   </widget>
-  <widget class="QDockWidget" name="dockHelpView">
+  <widget class="gams::studio::DockWidget" name="dockHelpView">
    <property name="allowedAreas">
     <set>Qt::DockWidgetArea::BottomDockWidgetArea|Qt::DockWidgetArea::LeftDockWidgetArea|Qt::DockWidgetArea::RightDockWidgetArea</set>
    </property>
@@ -2016,6 +2016,12 @@ The behaviour can be specified via the Workspace tab in the Settings.</string>
  </widget>
  <layoutdefault spacing="6" margin="11"/>
  <customwidgets>
+  <customwidget>
+   <class>gams::studio::DockWidget</class>
+   <extends>QDockWidget</extends>
+   <header>dockwidget.h</header>
+   <container>1</container>
+  </customwidget>
   <customwidget>
    <class>gams::studio::FilterLineEdit</class>
    <extends>QLineEdit</extends>

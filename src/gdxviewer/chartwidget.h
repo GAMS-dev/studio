@@ -21,6 +21,12 @@
 #define GAMS_STUDIO_GDXVIEWER_CHARTWIDGET_H
 
 #include <QWidget>
+#include <QElapsedTimer>
+#include <QImage>
+#include <QPalette>
+#include <QTimer>
+#include <atomic>
+#include <memory>
 #include <QColor>
 #include <QHash>
 #include <QSet>
@@ -29,6 +35,8 @@
 #include <QPointF>
 #include <QStringList>
 #include <QVariantMap>
+
+class QThread;
 
 namespace gams {
 namespace studio {
@@ -50,52 +58,26 @@ struct ChartData
 };
 
 ///
-/// \brief Paints a ChartData as 2D chart (line, area, bar, stacked bar, pie)
-/// or as rotatable 3D chart (wireframe net, filled net, or smooth spline surface).
+/// \brief The state of a chart and its painting. It is separate from the widget, so that a copy
+/// of it can paint in a thread. Painting also records where things are, for the mouse actions.
 ///
-class ChartWidget : public QWidget
+class ChartPainter
 {
-    Q_OBJECT
-
 public:
     enum class Style { Line, Area, Bar, StackedBar, Pie, Net3D, FilledNet3D, SplineSurface3D };
     // how line and area charts connect their points
     enum class Curve { Straight, Spline, MonotoneSpline };
 
-    explicit ChartWidget(QWidget *parent = nullptr);
-
-    // all styles in display order, their display names, and stable keys for the settings
-    static const QList<Style> &styles();
-    static QString styleName(Style style);
-    static QString styleKey(Style style);
-    static Style styleFromKey(const QString &key, Style fallback);
-
-    void setData(const ChartData &data);
-    void setStyle(Style style);
-    void setHorizontal(bool horizontal);       // categories on the vertical axis
-    static bool hasOrientation(Style style);  // whether setHorizontal() applies
-    void setCurve(Curve curve);
-    static bool hasCurve(Style style);        // whether setCurve() applies
-    Style style() const;
-    void setMessage(const QString &message);
-    void resetView();       // the 3D view and the zoom of 2D charts
-    QVariantMap saveView() const;               // zoom, rotation, hidden legend labels, and colors
-    void restoreView(const QVariantMap &map);
-
-    QSize sizeHint() const override;
-    QSize minimumSizeHint() const override;
+    // paints the chart into rect; the painter has the font and the antialiasing set
+    void paintChart(QPainter &painter, const QRect &rect);
+    void setPaintPalette(const QPalette &palette) { mPalette = palette; }
+    const QPalette &paintPalette() const { return mPalette; }
+    // painting stops early when the flag is set
+    void setCancelFlag(const std::atomic_bool *cancel) { mCancel = cancel; }
+    int dataVersion() const { return mDataVersion; }
+    int legendScroll() const { return mLegendScroll; }
 
 protected:
-    void paintEvent(QPaintEvent *event) override;
-    void mousePressEvent(QMouseEvent *event) override;
-    void mouseMoveEvent(QMouseEvent *event) override;
-    void mouseReleaseEvent(QMouseEvent *event) override;
-    void mouseDoubleClickEvent(QMouseEvent *event) override;
-    void wheelEvent(QWheelEvent *event) override;
-    void leaveEvent(QEvent *event) override;
-    void contextMenuEvent(QContextMenuEvent *event) override;
-
-private:
     struct HitPoint {
         QPointF pos;
         int series;
@@ -125,56 +107,53 @@ private:
 
     bool is3D() const;
     bool isZoomed() const;                                       // 2D charts
-    void zoom2D(const QPointF &pos, double factor, bool values);
     QColor colorFor(int index, const QString &label) const;
     const QStringList legendLabels() const;                       // series, or categories for pie charts
-    bool hitAt(const QPointF &pos, int &series, int &category) const;
-    void handleClick(const QPointF &pos);
-    void toggleHighlight(const QString &label);
-    void toggleHidden(const QString &label);
-    void showOnly(const QString &label);                          // hides all other legend labels
     bool isHidden(const QString &label) const;
     bool isHighlighted(const QString &label) const;
     bool isDimmed(const QString &label) const;
-    void paintHighlights3D(QPainter &painter, const QList<QList<QPointF>> &projected,
-                           const QList<QList<double>> &grid, int ks, int kc);
-    bool segmentAt(const QPointF &pos, int &series, int &category) const;
-    void handleClick3D(const QPointF &pos);
-    void clearHighlight();
     QColor heightColor(double t) const;
-    int legendEntryAt(const QPoint &pos) const;
-    QString elideLabel(const QFontMetrics &fm, const QString &text, int width, const QRectF &rect);
-    int truncatedLabelAt(const QPointF &pos) const;
-    int colorBarSideAt(const QPoint &pos) const;    // -1: none, 0: low end, 1: high end
-    void chooseLegendColor(int entry);
-    void chooseHeightColor(int side);
-    void paintColorBar(QPainter &painter, const QRect &area, double zMin, double zMax, double step);
-    void paintMessage(QPainter &painter, const QRect &rect, const QString &text);
-    int paintNotes(QPainter &painter, const QRect &rect, const QStringList &notes);
-    int legendWidth(const QFontMetrics &fm, const QStringList &labels, int maxWidth) const;
-    void paintLegend(QPainter &painter, const QRect &rect, const QStringList &labels);
-    void paintCartesian(QPainter &painter, const QRect &rect);
-    void paintPie(QPainter &painter, const QRect &rect, QStringList &notes);
-    void paintNet3D(QPainter &painter, const QRect &rect);
+    QString pointText(int series, int category) const;
     bool valueRange(double &min, double &max, bool skipHidden = false) const;
     bool stackedRange(double &min, double &max) const;
-    QString pointText(int series, int category) const;
-
     static QList<double> niceTicks(double min, double max, int maxTicks);
     static QString tickText(double value, double step);
     static QColor seriesColor(int index);
+
+    // takes what the painting of other recorded for the mouse actions
+    void takeResults(const ChartPainter &other);
+    void clearResults();
+    void paintLegend(QPainter &painter, const QRect &rect, const QStringList &labels);
+    bool canceled() const;
 
     ChartData mData;
     Style mStyle = Style::Line;
     bool mHorizontal = false;
     Curve mCurve = Curve::Straight;
     QString mMessage;
+    QPalette mPalette;
+    const std::atomic_bool *mCancel = nullptr;  // set while painting in a thread
+    int mDataVersion = 0;   // counts the changes of the data or the chart type
+
+    // recorded by the painting
     QList<HitPoint> mHitPoints;
     QList<HitRegion> mHitRegions;
     QList<HitSegment> mHitSegments;
     QList<LegendEntry> mLegendEntries;
+    // a legend with more entries than fit can be scrolled with the wheel or the lines showing the hidden ones
+    QRect mLegendRect;
+    QRect mLegendUp;
+    QRect mLegendDown;
+    QRect mLegendUnlisted;
+    int mLegendScrollMax = 0;   // 0 if all entries fit
+    int mLegendPage = 0;        // the entries shown at once
     QList<TruncatedLabel> mTruncatedLabels;
     QRect mColorBar;
+    QRect mPlot;                // plot area of the last painted 2D chart
+    bool mHighlightActive = false;
+
+    int mLegendScroll = 0;      // the first shown entry
+    int mLegendLimit = 100;
 
     // colors chosen by the user: per legend label, and the ends of the 3D height gradient
     QHash<QString, QColor> mCustomColors;
@@ -184,26 +163,125 @@ private:
     // highlighted legend labels; the highlight is active if one of them is in the current data
     QSet<QString> mHighlighted;
     QSet<QString> mHighlightedCategories;   // category lines of 3D charts
-    bool mHighlightActive = false;
     // legend labels hidden by the user (2D charts only), kept while the data changes
     QSet<QString> mHidden;
-    bool mPressed = false;
-    QPointF mPressPos;
 
     // zoom of 2D charts: the visible part of the value and the category axis as fractions of the full range
     double mValueLo = 0.0;
     double mValueHi = 1.0;
     double mCategoryLo = 0.0;
     double mCategoryHi = 1.0;
-    QRect mPlot;            // plot area of the last painted 2D chart
 
     // 3D view
-    double mYaw;
-    double mPitch;
-    double mZoom;
-    double mScaleX;     // categories
-    double mScaleY;     // series
-    double mScaleZ;     // values
+    double mYaw = 0.0;
+    double mPitch = 0.0;
+    double mZoom = 1.0;
+    double mScaleX = 1.0;     // categories
+    double mScaleY = 1.0;     // series
+    double mScaleZ = 1.0;     // values
+
+private:
+    void paintHighlights3D(QPainter &painter, const QList<QList<QPointF>> &projected,
+                           const QList<QList<double>> &grid, int ks, int kc);
+    QString elideLabel(const QFontMetrics &fm, const QString &text, int width, const QRectF &rect);
+    void paintColorBar(QPainter &painter, const QRect &area, double zMin, double zMax, double step);
+    void paintMessage(QPainter &painter, const QRect &rect, const QString &text);
+    int paintNotes(QPainter &painter, const QRect &rect, const QStringList &notes);
+    int legendWidth(const QFontMetrics &fm, const QStringList &labels, int maxWidth) const;
+    void paintCartesian(QPainter &painter, const QRect &rect);
+    void paintPie(QPainter &painter, const QRect &rect, QStringList &notes);
+    void paintNet3D(QPainter &painter, const QRect &rect);
+};
+
+///
+/// \brief Shows a ChartData as 2D chart (line, area, bar, stacked bar, pie)
+/// or as rotatable 3D chart (wireframe net, filled net, or smooth spline surface).
+/// The chart is painted in a thread, so large charts don't block the application.
+///
+class ChartWidget : public QWidget, public ChartPainter
+{
+    Q_OBJECT
+
+public:
+    explicit ChartWidget(QWidget *parent = nullptr);
+    ~ChartWidget() override;
+
+    // all styles in display order, their display names, and stable keys for the settings
+    static const QList<Style> &styles();
+    static QString styleName(Style style);
+    static QString styleKey(Style style);
+    static Style styleFromKey(const QString &key, Style fallback);
+
+    void setData(const ChartData &data);
+    void setLegendLimit(int limit);            // the most entries listed in the legend
+    void setStyle(Style style);
+    void setHorizontal(bool horizontal);       // categories on the vertical axis
+    static bool hasOrientation(Style style);  // whether setHorizontal() applies
+    void setCurve(Curve curve);
+    static bool hasCurve(Style style);        // whether setCurve() applies
+    Style style() const;
+    void setMessage(const QString &message);
+    void resetView();       // the 3D view and the zoom of 2D charts
+    QVariantMap saveView() const;               // zoom, rotation, hidden legend labels, and colors
+    void restoreView(const QVariantMap &map);
+    QImage toImage();                           // the chart painted now, with an opaque background
+    bool isPainting() const;                    // a new image of the chart is pending
+
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+    using ChartPainter::isHidden;
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
+
+private:
+    struct PaintJob;
+    void rerender();                    // the state changed, the chart must be painted again
+    void dataChanged();                 // the data or the chart type changed
+    void startPainting();
+    void paintingFinished();
+    std::shared_ptr<PaintJob> createJob(bool opaque);
+
+    void zoom2D(const QPointF &pos, double factor, bool values);
+    bool hitAt(const QPointF &pos, int &series, int &category) const;
+    void handleClick(const QPointF &pos);
+    void toggleHighlight(const QString &label);
+    void toggleHidden(const QString &label);
+    void showOnly(const QString &label);                          // hides all other legend labels
+    bool segmentAt(const QPointF &pos, int &series, int &category) const;
+    void handleClick3D(const QPointF &pos);
+    void clearHighlight();
+    int legendEntryAt(const QPoint &pos) const;
+    void scrollLegend(int lines);
+    int truncatedLabelAt(const QPointF &pos) const;
+    int colorBarSideAt(const QPoint &pos) const;    // -1: none, 0: low end, 1: high end
+    void chooseLegendColor(int entry);
+    void chooseHeightColor(int side);
+
+    // the last painted image of the chart, and the painting in progress
+    QImage mImage;
+    QSize mImageSize;
+    qreal mImageRatio = 0.0;
+    int mImageLegendScroll = 0;         // scrolling the legend only paints the legend over the image
+    bool mDirty = true;
+    bool mRepaint = false;              // painting again when the current one is finished
+    QThread *mThread = nullptr;
+    std::shared_ptr<PaintJob> mJob;
+    QElapsedTimer mPaintTime;
+    QTimer mBusyTimer;                  // shows a hint if painting takes long
+
+    int mLegendWheel = 0;
+    bool mPressed = false;
+    QPointF mPressPos;
     bool mDragging = false;
     QPointF mDragStart;
 };

@@ -26,6 +26,7 @@
 #include <QColorDialog>
 #include <QContextMenuEvent>
 #include <QMenu>
+#include <QThread>
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
@@ -164,6 +165,36 @@ int splineSteps(int n)
 
 } // namespace
 
+struct ChartWidget::PaintJob
+{
+    ChartPainter chart;         // a copy of the state of the widget
+    QFont font;
+    QRect contents;
+    QSize size;
+    qreal ratio = 1.0;
+    int dpiX = 96;
+    int dpiY = 96;
+    bool opaque = false;
+    std::atomic_bool cancel = false;
+    QImage image;
+
+    void run()
+    {
+        image = QImage((QSizeF(size) * ratio).toSize(), opaque ? QImage::Format_RGB32 : QImage::Format_ARGB32_Premultiplied);
+        image.setDevicePixelRatio(ratio);
+        // the fonts must have the size they have on the screen
+        image.setDotsPerMeterX(qRound(dpiX / 0.0254));
+        image.setDotsPerMeterY(qRound(dpiY / 0.0254));
+        image.fill(opaque ? chart.paintPalette().color(QPalette::Base) : QColor(Qt::transparent));
+        chart.setCancelFlag(&cancel);
+        QPainter painter(&image);
+        painter.setFont(font);
+        painter.setRenderHint(QPainter::Antialiasing);
+        chart.paintChart(painter, contents);
+        chart.setCancelFlag(nullptr);
+    }
+};
+
 ChartWidget::ChartWidget(QWidget *parent)
     : QWidget(parent)
 {
@@ -173,32 +204,198 @@ ChartWidget::ChartWidget(QWidget *parent)
     mLowColor = DefaultLowColor;
     mHighColor = DefaultHighColor;
     resetView();
+    mBusyTimer.setSingleShot(true);
+    mBusyTimer.setInterval(300);
+    connect(&mBusyTimer, &QTimer::timeout, this, [this]() { QWidget::update(); });
+}
+
+ChartWidget::~ChartWidget()
+{
+    if (mThread) {
+        mJob->cancel = true;
+        mThread->wait();
+        delete mThread;
+    }
+}
+
+void ChartWidget::dataChanged()
+{
+    // the recorded places refer to the series and categories of the painted data: they are
+    // invalid now, also those of a painting in progress
+    ++mDataVersion;
+    clearResults();
+}
+
+void ChartWidget::rerender()
+{
+    mDirty = true;
+    QWidget::update();
+}
+
+std::shared_ptr<ChartWidget::PaintJob> ChartWidget::createJob(bool opaque)
+{
+    auto job = std::make_shared<PaintJob>();
+    job->chart = *this;
+    job->chart.setPaintPalette(palette());
+    job->font = font();
+    job->contents = contentsRect();
+    job->size = size();
+    job->ratio = devicePixelRatioF();
+    job->dpiX = logicalDpiX();
+    job->dpiY = logicalDpiY();
+    job->opaque = opaque;
+    return job;
+}
+
+void ChartWidget::startPainting()
+{
+    if (mThread) {
+        // the running painting is outdated: paint again when it ended; a long one is stopped,
+        // a short one is finished, so that e.g. rotating a 3D chart keeps showing new images
+        mRepaint = true;
+        if (mPaintTime.elapsed() > 1000)
+            mJob->cancel = true;
+        return;
+    }
+    mDirty = false;
+    mRepaint = false;
+    mJob = createJob(false);
+    mImageSize = mJob->size;
+    mImageRatio = mJob->ratio;
+    std::shared_ptr<PaintJob> job = mJob;
+    mThread = QThread::create([job]() { job->run(); });
+    connect(mThread, &QThread::finished, this, &ChartWidget::paintingFinished);
+    mPaintTime.start();
+    mBusyTimer.start();
+    mThread->start();
+}
+
+void ChartWidget::paintingFinished()
+{
+    mThread->deleteLater();
+    mThread = nullptr;
+    mBusyTimer.stop();
+    std::shared_ptr<PaintJob> job = std::move(mJob);
+    if (!job->cancel) {
+        mImage = job->image;
+        mImageLegendScroll = job->chart.legendScroll();
+        if (job->chart.dataVersion() == mDataVersion)
+            takeResults(job->chart);
+        else
+            mDirty = true;
+    }
+    if (mRepaint || job->cancel)
+        mDirty = true;
+    QWidget::update();
+}
+
+bool ChartWidget::isPainting() const
+{
+    return mThread || (mDirty && isVisible());
+}
+
+QImage ChartWidget::toImage()
+{
+    std::shared_ptr<PaintJob> job = createJob(true);
+    job->run();
+    return job->image;
+}
+
+void ChartWidget::paintEvent(QPaintEvent *event)
+{
+    Q_UNUSED(event)
+    if (mDirty || mImageSize != size() || !qFuzzyCompare(mImageRatio, devicePixelRatioF()))
+        startPainting();
+    QPainter painter(this);
+    // while the new image is painted, the last one is shown, scaled if the size changed
+    if (!mImage.isNull())
+        painter.drawImage(rect(), mImage);
+    if (!mImage.isNull() && mImage.deviceIndependentSize().toSize() == size() && !mLegendRect.isEmpty() && mLegendScroll != mImageLegendScroll) {
+        // the legend was scrolled: it is painted again over the image, the chart itself is unchanged
+        painter.save();
+        painter.fillRect(mLegendRect, palette().color(QPalette::Base));
+        painter.setRenderHint(QPainter::Antialiasing);
+        setPaintPalette(palette());
+        mLegendEntries.clear();
+        mLegendUp = QRect();
+        mLegendDown = QRect();
+        mLegendUnlisted = QRect();
+        paintLegend(painter, mLegendRect, legendLabels());
+        painter.restore();
+    }
+    if (mThread && mPaintTime.elapsed() >= mBusyTimer.interval()) {
+        const QString text = "Drawing the chart...";
+        QFontMetrics fm(font());
+        QRect box(0, 0, fm.horizontalAdvance(text) + 4 * Margin, fm.height() + 2 * Margin);
+        box.moveCenter(rect().center());
+        painter.setRenderHint(QPainter::Antialiasing);
+        QColor back = palette().color(QPalette::Base);
+        back.setAlphaF(0.85f);
+        painter.setPen(palette().color(QPalette::Mid));
+        painter.setBrush(back);
+        painter.drawRoundedRect(box, 4, 4);
+        painter.setPen(palette().color(QPalette::Text));
+        painter.drawText(box, Qt::AlignCenter, text);
+    }
+}
+
+void ChartWidget::changeEvent(QEvent *event)
+{
+    if (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange
+            || event->type() == QEvent::StyleChange)
+        rerender();
+    QWidget::changeEvent(event);
+}
+
+void ChartPainter::takeResults(const ChartPainter &other)
+{
+    mHitPoints = other.mHitPoints;
+    mHitRegions = other.mHitRegions;
+    mHitSegments = other.mHitSegments;
+    mLegendEntries = other.mLegendEntries;
+    mLegendRect = other.mLegendRect;
+    mLegendUp = other.mLegendUp;
+    mLegendDown = other.mLegendDown;
+    mLegendUnlisted = other.mLegendUnlisted;
+    mLegendScrollMax = other.mLegendScrollMax;
+    mLegendPage = other.mLegendPage;
+    mTruncatedLabels = other.mTruncatedLabels;
+    mColorBar = other.mColorBar;
+    mPlot = other.mPlot;
+    mHighlightActive = other.mHighlightActive;
+}
+
+bool ChartPainter::canceled() const
+{
+    return mCancel && mCancel->load(std::memory_order_relaxed);
 }
 
 void ChartWidget::setData(const ChartData &data)
 {
     mData = data;
     mMessage.clear();
-    update();
+    dataChanged();
+    rerender();
 }
 
 void ChartWidget::setStyle(Style style)
 {
     mStyle = style;
     setCursor(is3D() ? Qt::OpenHandCursor : Qt::ArrowCursor);
-    update();
+    dataChanged();
+    rerender();
 }
 
 void ChartWidget::setHorizontal(bool horizontal)
 {
     mHorizontal = horizontal;
-    update();
+    rerender();
 }
 
 void ChartWidget::setCurve(Curve curve)
 {
     mCurve = curve;
-    update();
+    rerender();
 }
 
 bool ChartWidget::hasCurve(Style style)
@@ -219,7 +416,8 @@ ChartWidget::Style ChartWidget::style() const
 void ChartWidget::setMessage(const QString &message)
 {
     mMessage = message;
-    update();
+    dataChanged();
+    rerender();
 }
 
 void ChartWidget::resetView()
@@ -234,7 +432,7 @@ void ChartWidget::resetView()
     mScaleX = 1.0;
     mScaleY = 1.0;
     mScaleZ = 1.0;
-    update();
+    rerender();
 }
 
 QVariantMap ChartWidget::saveView() const
@@ -301,7 +499,7 @@ void ChartWidget::restoreView(const QVariantMap &map)
         mLowColor = QColor::fromString(heightColors.first());
         mHighColor = QColor::fromString(heightColors.last());
     }
-    update();
+    rerender();
 }
 
 QSize ChartWidget::sizeHint() const
@@ -314,24 +512,31 @@ QSize ChartWidget::minimumSizeHint() const
     return QSize(200, 150);
 }
 
-bool ChartWidget::is3D() const
+bool ChartPainter::is3D() const
 {
     return mStyle == Style::Net3D || mStyle == Style::FilledNet3D || mStyle == Style::SplineSurface3D;
 }
 
-void ChartWidget::paintEvent(QPaintEvent *event)
+void ChartPainter::clearResults()
 {
-    Q_UNUSED(event)
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
     mHitPoints.clear();
     mHitRegions.clear();
     mHitSegments.clear();
     mLegendEntries.clear();
+    mLegendRect = QRect();
+    mLegendUp = QRect();
+    mLegendDown = QRect();
+    mLegendUnlisted = QRect();
+    mLegendScrollMax = 0;
     mTruncatedLabels.clear();
     mColorBar = QRect();
     mPlot = QRect();
     mHighlightActive = false;
+}
+
+void ChartPainter::paintChart(QPainter &painter, const QRect &contents)
+{
+    clearResults();
     for (const QString &label : legendLabels()) {
         if (mHighlighted.contains(label)) {
             mHighlightActive = true;
@@ -347,7 +552,7 @@ void ChartWidget::paintEvent(QPaintEvent *event)
         }
     }
 
-    QRect rect = contentsRect().adjusted(Margin, Margin, -Margin, -Margin);
+    QRect rect = contents.adjusted(Margin, Margin, -Margin, -Margin);
     if (!mMessage.isEmpty()) {
         paintMessage(painter, rect, mMessage);
         return;
@@ -381,45 +586,70 @@ void ChartWidget::paintEvent(QPaintEvent *event)
         paintCartesian(painter, rect);
 }
 
-void ChartWidget::paintMessage(QPainter &painter, const QRect &rect, const QString &text)
+void ChartPainter::paintMessage(QPainter &painter, const QRect &rect, const QString &text)
 {
-    painter.setPen(palette().color(QPalette::PlaceholderText));
+    painter.setPen(mPalette.color(QPalette::PlaceholderText));
     painter.drawText(rect, Qt::AlignCenter | Qt::TextWordWrap, text);
 }
 
-int ChartWidget::paintNotes(QPainter &painter, const QRect &rect, const QStringList &notes)
+int ChartPainter::paintNotes(QPainter &painter, const QRect &rect, const QStringList &notes)
 {
     if (notes.isEmpty())
         return 0;
     QFontMetrics fm(painter.font());
     int height = fm.height() * int(notes.size());
     QRect noteRect(rect.left(), rect.bottom() - height, rect.width(), height);
-    painter.setPen(palette().color(QPalette::PlaceholderText));
+    painter.setPen(mPalette.color(QPalette::PlaceholderText));
     painter.drawText(noteRect, Qt::AlignLeft | Qt::AlignBottom, notes.join("\n"));
     return height + Margin;
 }
 
-int ChartWidget::legendWidth(const QFontMetrics &fm, const QStringList &labels, int maxWidth) const
+int ChartPainter::legendWidth(const QFontMetrics &fm, const QStringList &labels, int maxWidth) const
 {
     int width = 0;
     for (const QString &label : labels)
         width = qMax(width, fm.horizontalAdvance(label));
-    return qMin(width + fm.height() + 2 * Margin, maxWidth);
+    width += fm.height();   // the color square
+    // the lines about entries hidden by scrolling or not listed at all, see paintLegend()
+    width = qMax(width, fm.horizontalAdvance(QString("%1 %L2 more").arg(QChar(0x25BC)).arg(labels.size())));
+    if (labels.size() > mLegendLimit)
+        width = qMax(width, fm.horizontalAdvance(QString("+%L1 not listed").arg(labels.size() - mLegendLimit)));
+    return qMin(width + 2 * Margin, maxWidth);
 }
 
-void ChartWidget::paintLegend(QPainter &painter, const QRect &rect, const QStringList &labels)
+void ChartPainter::paintLegend(QPainter &painter, const QRect &rect, const QStringList &labels)
 {
     QFontMetrics fm(painter.font());
-    const QColor textColor = palette().color(QPalette::Text);
+    const QColor textColor = mPalette.color(QPalette::Text);
     const int sw = fm.height() - 4;
     const int textWidth = rect.width() - sw - 4 - Margin;
+    // the legend lists up to the limit, the last line tells about the others
+    const int n = qMin(int(labels.size()), mLegendLimit);
+    const int unlisted = int(labels.size()) - n;
+    const int rows = qMax(1, rect.height() / fm.height() - (unlisted > 0 ? 1 : 0));
+    mLegendRect = rect;
+    int first = 0;
+    int count = n;
+    if (n > rows) {
+        // the first and the last line tell how many entries are hidden above and below
+        count = qMax(1, rows - 2);
+        mLegendScrollMax = n - count;
+        mLegendPage = count;
+        first = qBound(0, mLegendScroll, mLegendScrollMax);
+    }
     int y = rect.top();
-    for (int i = 0; i < labels.size(); ++i) {
-        if (y + 2 * fm.height() > rect.bottom() && i + 1 < labels.size()) {
-            painter.setPen(textColor);
-            painter.drawText(rect.left() + Margin, y + fm.ascent(), QString("+%1 more").arg(labels.size() - i));
-            break;
+    auto moreLine = [&](const QString &arrow, int hidden) {
+        const QRect line(rect.left() + Margin, y, rect.width() - Margin, fm.height());
+        if (hidden > 0) {
+            painter.setPen(mPalette.color(QPalette::PlaceholderText));
+            painter.drawText(line, Qt::AlignLeft | Qt::AlignVCenter, QString("%1 %L2 more").arg(arrow).arg(hidden));
         }
+        y += fm.height();
+        return hidden > 0 ? line : QRect();
+    };
+    if (n > rows)
+        mLegendUp = moreLine(QString(QChar(0x25B2)), first);
+    for (int i = first; i < first + count; ++i) {
         const QString &label = labels.at(i);
         const bool hidden = isHidden(label);
         QColor swatchColor = colorFor(i, label);
@@ -442,16 +672,38 @@ void ChartWidget::paintLegend(QPainter &painter, const QRect &rect, const QStrin
             font.setStrikeOut(hidden);
             painter.setFont(font);
         }
-        painter.setPen(isDimmed(label) || hidden ? palette().color(QPalette::PlaceholderText) : textColor);
+        painter.setPen(isDimmed(label) || hidden ? mPalette.color(QPalette::PlaceholderText) : textColor);
         painter.drawText(QRect(rect.left() + Margin + sw + 4, y, textWidth, fm.height()),
                          Qt::AlignLeft | Qt::AlignVCenter,
                          QFontMetrics(painter.font()).elidedText(label, Qt::ElideRight, textWidth));
         painter.restore();
         y += fm.height();
     }
+    if (n > rows)
+        mLegendDown = moreLine(QString(QChar(0x25BC)), n - first - count);
+    if (unlisted > 0) {
+        painter.setPen(mPalette.color(QPalette::PlaceholderText));
+        mLegendUnlisted = QRect(rect.left() + Margin, y, rect.width() - Margin, fm.height());
+        painter.drawText(mLegendUnlisted, Qt::AlignLeft | Qt::AlignVCenter, QString("+%L1 not listed").arg(unlisted));
+    }
 }
 
-bool ChartWidget::valueRange(double &min, double &max, bool skipHidden) const
+void ChartWidget::setLegendLimit(int limit)
+{
+    if (mLegendLimit == limit) return;
+    mLegendLimit = qMax(1, limit);
+    rerender();
+}
+
+void ChartWidget::scrollLegend(int lines)
+{
+    const int scroll = qBound(0, qBound(0, mLegendScroll, mLegendScrollMax) + lines, mLegendScrollMax);
+    if (scroll == mLegendScroll) return;
+    mLegendScroll = scroll;
+    QWidget::update();  // only the legend, see paintEvent()
+}
+
+bool ChartPainter::valueRange(double &min, double &max, bool skipHidden) const
 {
     min = std::numeric_limits<double>::max();
     max = std::numeric_limits<double>::lowest();
@@ -468,7 +720,7 @@ bool ChartWidget::valueRange(double &min, double &max, bool skipHidden) const
     return min <= max;
 }
 
-bool ChartWidget::stackedRange(double &min, double &max) const
+bool ChartPainter::stackedRange(double &min, double &max) const
 {
     min = 0.0;
     max = 0.0;
@@ -488,8 +740,11 @@ bool ChartWidget::stackedRange(double &min, double &max) const
     return any;
 }
 
-QString ChartWidget::pointText(int series, int category) const
+QString ChartPainter::pointText(int series, int category) const
 {
+    if (series < 0 || series >= mData.series.size() || series >= mData.values.size()
+            || category >= mData.categories.size() || category >= mData.values.at(series).size())
+        return QString();
     if (category < 0)   // a line between the points
         return QString("<b>%1</b>").arg(mData.series.at(series).toHtmlEscaped());
     QString value = mData.texts.value(series).value(category);
@@ -500,7 +755,7 @@ QString ChartWidget::pointText(int series, int category) const
                                               value.toHtmlEscaped());
 }
 
-void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
+void ChartPainter::paintCartesian(QPainter &painter, const QRect &area)
 {
     const bool stacked = mStyle == Style::StackedBar;
     const bool bars = mStyle == Style::Bar || stacked;
@@ -552,7 +807,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
     if (plot.width() < 20 || plot.height() < 20)
         return;
 
-    const QColor textColor = palette().color(QPalette::Text);
+    const QColor textColor = mPalette.color(QPalette::Text);
     QColor gridColor = textColor;
     gridColor.setAlphaF(0.15f);
     mPlot = plot;
@@ -617,7 +872,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
         const double group = slot * 0.8;
         const double barWidth = stacked ? group : group / qMax(1, int(shownSeries.size()));
         QList<double> posTop(nCat, 0.0), negTop(nCat, 0.0);
-        for (int k = 0; k < shownSeries.size(); ++k) {
+        for (int k = 0; k < shownSeries.size() && !canceled(); ++k) {
             const int s = shownSeries.at(k);
             QColor barColor = colorFor(s, mData.series.at(s));
             if (isDimmed(mData.series.at(s)))
@@ -647,6 +902,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
         }
     } else {
         const bool markers = slot >= 6;
+        const bool dense = slot < 4;    // more than one point per 4 pixels
         auto curvePath = [&](const QPolygonF &r) {
             if (mCurve == Curve::Spline)
                 return splinePath(r);
@@ -658,7 +914,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
         };
         // contiguous runs of values per series; missing values break lines and areas
         QList<QList<QPolygonF>> runs(nSer);
-        for (int s = 0; s < nSer; ++s) {
+        for (int s = 0; s < nSer && !canceled(); ++s) {
             if (isHidden(mData.series.at(s)))
                 continue;
             QPolygonF run;
@@ -681,6 +937,8 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
         // all areas first, so no fill covers the line of another series
         if (mStyle == Style::Area) {
             painter.setPen(Qt::NoPen);
+            // antialiasing a jagged area is very slow; the line on top covers the edges
+            painter.setRenderHint(QPainter::Antialiasing, !dense);
             for (int s = 0; s < nSer; ++s) {
                 QColor fill = colorFor(s, mData.series.at(s));
                 fill.setAlphaF(isDimmed(mData.series.at(s)) ? 0.05f : isHighlighted(mData.series.at(s)) ? 0.3f : 0.18f);
@@ -695,6 +953,7 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
                 }
             }
         }
+        painter.setRenderHint(QPainter::Antialiasing);
         // dimmed series first, so the highlighted ones are on top
         QList<int> order;
         for (int s = 0; s < nSer; ++s)
@@ -704,6 +963,8 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
             if (!isDimmed(mData.series.at(s)))
                 order << s;
         for (int s : std::as_const(order)) {
+            if (canceled())
+                break;
             QColor color = colorFor(s, mData.series.at(s));
             const bool dimmed = isDimmed(mData.series.at(s));
             if (dimmed)
@@ -713,7 +974,22 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
                 painter.setPen(QPen(color, width));
                 painter.setBrush(Qt::NoBrush);
                 const QPainterPath curve = curvePath(r);
-                painter.drawPath(curve);
+                if (dense) {
+                    // a wide pen on a path with many points is very slow (the outline crosses itself very often),
+                    // the single segments are fast; flat caps, because round ones are slow, too
+                    QPen pen = painter.pen();
+                    pen.setCapStyle(Qt::FlatCap);
+                    painter.setPen(pen);
+                    QList<QLineF> lines;
+                    const QList<QPolygonF> polygons = curve.toSubpathPolygons();
+                    for (const QPolygonF &polygon : polygons) {
+                        for (int i = 1; i < polygon.size(); ++i)
+                            lines << QLineF(polygon.at(i - 1), polygon.at(i));
+                    }
+                    painter.drawLines(lines);
+                } else {
+                    painter.drawPath(curve);
+                }
                 // the line itself can be clicked to highlight it, not only its points
                 if (r.size() > 1) {
                     QPainterPathStroker stroker;
@@ -748,14 +1024,14 @@ void ChartWidget::paintCartesian(QPainter &painter, const QRect &area)
     }
 
     if (legend > 0)
-        paintLegend(painter, QRect(plot.right() + (horizontal ? tickWidth / 2 : 0) + Margin, plot.top(), legend, plot.height()),
+        paintLegend(painter, QRect(plot.right() + (horizontal ? tickWidth / 2 : 0) + Margin, area.top(), legend, area.height()),
                     mData.series);
 }
 
-void ChartWidget::paintPie(QPainter &painter, const QRect &area, QStringList &notes)
+void ChartPainter::paintPie(QPainter &painter, const QRect &area, QStringList &notes)
 {
     QFontMetrics fm(painter.font());
-    const QColor textColor = palette().color(QPalette::Text);
+    const QColor textColor = mPalette.color(QPalette::Text);
     const int nSer = int(mData.series.size());
     const int nCat = int(mData.categories.size());
     const int nPies = qMin(nSer, MaxPies);
@@ -800,7 +1076,7 @@ void ChartWidget::paintPie(QPainter &painter, const QRect &area, QStringList &no
             continue;
         }
         double angle = 90.0;    // start at 12 o'clock, clockwise
-        painter.setPen(QPen(palette().color(QPalette::Base), 1));
+        painter.setPen(QPen(mPalette.color(QPalette::Base), 1));
         for (int c = 0; c < nCat; ++c) {
             double v = mData.values[s][c];
             if (std::isnan(v) || v <= 0 || isHidden(mData.categories.at(c)))
@@ -831,7 +1107,7 @@ void ChartWidget::paintPie(QPainter &painter, const QRect &area, QStringList &no
         notes << QString("%L1 negative values are not part of the pies.").arg(negatives);
 }
 
-void ChartWidget::paintNet3D(QPainter &painter, const QRect &area)
+void ChartPainter::paintNet3D(QPainter &painter, const QRect &area)
 {
     const bool spline = mStyle == Style::SplineSurface3D;
     const bool filled = mStyle == Style::FilledNet3D;
@@ -880,7 +1156,7 @@ void ChartWidget::paintNet3D(QPainter &painter, const QRect &area)
     const double zMax = ticks.last();
     const double step = ticks.size() > 1 ? ticks.at(1) - ticks.at(0) : 1.0;
     QFontMetrics fm(painter.font());
-    const QColor textColor = palette().color(QPalette::Text);
+    const QColor textColor = mPalette.color(QPalette::Text);
     QColor gridColor = textColor;
     gridColor.setAlphaF(0.25f);
 
@@ -1017,6 +1293,8 @@ void ChartWidget::paintNet3D(QPainter &painter, const QRect &area)
         std::sort(cells.begin(), cells.end(), [](const Cell &a, const Cell &b) { return a.depth > b.depth; });
 
         for (const Cell &cell : std::as_const(cells)) {
+            if (canceled())
+                break;
             const int fs = cell.fs, fc = cell.fc;
             const double avg = (grid[fs][fc] + grid[fs][fc + 1] + grid[fs + 1][fc] + grid[fs + 1][fc + 1]) / 4;
             QColor color = heightColor(heightT(avg));
@@ -1089,12 +1367,12 @@ void ChartWidget::paintNet3D(QPainter &painter, const QRect &area)
     paintColorBar(painter, area, zMin, zMax, step);
 }
 
-void ChartWidget::paintHighlights3D(QPainter &painter, const QList<QList<QPointF>> &projected,
+void ChartPainter::paintHighlights3D(QPainter &painter, const QList<QList<QPointF>> &projected,
                                     const QList<QList<double>> &grid, int ks, int kc)
 {
     if (!mHighlightActive)
         return;
-    const QColor color = palette().color(QPalette::Highlight);
+    const QColor color = mPalette.color(QPalette::Highlight);
     const QPen pen(color, 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     // one line of the (refined) grid, broken at missing values
     auto drawLine = [&](bool alongCategories, int index) {
@@ -1186,7 +1464,7 @@ void ChartWidget::handleClick3D(const QPointF &pos)
         clearHighlight();
         return;
     }
-    update();
+    rerender();
 }
 
 void ChartWidget::clearHighlight()
@@ -1195,13 +1473,17 @@ void ChartWidget::clearHighlight()
         return;
     mHighlighted.clear();
     mHighlightedCategories.clear();
-    update();
+    rerender();
 }
 
 void ChartWidget::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
         const QPoint pos = event->position().toPoint();
+        if (mLegendUp.contains(pos) || mLegendDown.contains(pos)) {
+            scrollLegend(mLegendUp.contains(pos) ? -mLegendPage : mLegendPage);
+            return;
+        }
         int entry = legendEntryAt(pos);
         if (entry >= 0) {
             if (event->modifiers() & Qt::ControlModifier)
@@ -1238,10 +1520,21 @@ void ChartWidget::mouseMoveEvent(QMouseEvent *event)
         mDragStart = event->position();
         mYaw += delta.x() * 0.5;
         mPitch = qBound(-89.0, mPitch + delta.y() * 0.5, 89.0);
-        update();
+        rerender();
         return;
     }
     const QPointF pos = event->position();
+    if (mLegendUp.contains(pos.toPoint()) || mLegendDown.contains(pos.toPoint())) {
+        setCursor(Qt::PointingHandCursor);
+        QToolTip::showText(event->globalPosition().toPoint(), "Click or use the wheel to scroll the legend", this);
+        return;
+    }
+    if (mLegendUnlisted.contains(pos.toPoint())) {
+        setCursor(Qt::ArrowCursor);
+        QToolTip::showText(event->globalPosition().toPoint(),
+                           QString("The legend lists up to %L1 entries (see Max columns in Settings, GDX Viewer)").arg(mLegendLimit), this);
+        return;
+    }
     const int entry = legendEntryAt(pos.toPoint());
     const int side = colorBarSideAt(pos.toPoint());
     if (entry >= 0 || side >= 0) {
@@ -1292,7 +1585,7 @@ void ChartWidget::mouseReleaseEvent(QMouseEvent *event)
     QWidget::mouseReleaseEvent(event);
 }
 
-bool ChartWidget::isZoomed() const
+bool ChartPainter::isZoomed() const
 {
     return mValueLo > 0.0 || mValueHi < 1.0 || mCategoryLo > 0.0 || mCategoryHi < 1.0;
 }
@@ -1319,7 +1612,7 @@ void ChartWidget::zoom2D(const QPointF &pos, double factor, bool values)
         lo = 0.0;
         hi = 1.0;
     }
-    update();
+    rerender();
 }
 
 void ChartWidget::mouseDoubleClickEvent(QMouseEvent *event)
@@ -1331,6 +1624,15 @@ void ChartWidget::mouseDoubleClickEvent(QMouseEvent *event)
 
 void ChartWidget::wheelEvent(QWheelEvent *event)
 {
+    if (mLegendScrollMax > 0 && mLegendRect.contains(event->position().toPoint())) {
+        // three entries per notch of the wheel, a touchpad sends smaller steps
+        mLegendWheel += event->angleDelta().y();
+        const int lines = mLegendWheel / 40;
+        mLegendWheel -= lines * 40;
+        scrollLegend(-lines);
+        event->accept();
+        return;
+    }
     // some platforms turn the wheel into a horizontal one while Shift or Alt is held
     const QPoint angle = event->angleDelta();
     const double factor = std::pow(1.0015, angle.y() != 0 ? angle.y() : angle.x());
@@ -1354,7 +1656,7 @@ void ChartWidget::wheelEvent(QWheelEvent *event)
         mScaleY = qBound(0.1, mScaleY * factor, 10.0);
     else
         mZoom = qBound(0.2, mZoom * factor, 10.0);
-    update();
+    rerender();
     event->accept();
 }
 
@@ -1364,7 +1666,7 @@ void ChartWidget::leaveEvent(QEvent *event)
     QWidget::leaveEvent(event);
 }
 
-QList<double> ChartWidget::niceTicks(double min, double max, int maxTicks)
+QList<double> ChartPainter::niceTicks(double min, double max, int maxTicks)
 {
     if (min == max) {
         double delta = min == 0.0 ? 1.0 : qAbs(min) * 0.1;
@@ -1392,7 +1694,7 @@ QList<double> ChartWidget::niceTicks(double min, double max, int maxTicks)
     return ticks;
 }
 
-QString ChartWidget::tickText(double value, double step)
+QString ChartPainter::tickText(double value, double step)
 {
     if (qAbs(value) >= 1e7 || (value != 0.0 && qAbs(value) < 1e-4))
         return QString::number(value, 'g', 4);
@@ -1400,7 +1702,7 @@ QString ChartWidget::tickText(double value, double step)
     return QString::number(value, 'f', decimals);
 }
 
-QColor ChartWidget::seriesColor(int index)
+QColor ChartPainter::seriesColor(int index)
 {
     static const QList<QColor> colors {
         QColor(0x4e79a7), QColor(0xf28e2b), QColor(0xe15759), QColor(0x76b7b2), QColor(0x59a14f),
@@ -1411,7 +1713,7 @@ QColor ChartWidget::seriesColor(int index)
     return cycle ? color.darker(100 + 25 * cycle) : color;
 }
 
-QColor ChartWidget::heightColor(double t) const
+QColor ChartPainter::heightColor(double t) const
 {
     // interpolate in HSV, so the default blue to red passes through green and yellow
     t = qBound(0.0, t, 1.0);
@@ -1424,12 +1726,12 @@ QColor ChartWidget::heightColor(double t) const
                             mix(mLowColor.valueF(), mHighColor.valueF()));
 }
 
-QColor ChartWidget::colorFor(int index, const QString &label) const
+QColor ChartPainter::colorFor(int index, const QString &label) const
 {
     return mCustomColors.value(label, seriesColor(index));
 }
 
-const QStringList ChartWidget::legendLabels() const
+const QStringList ChartPainter::legendLabels() const
 {
     return mStyle == Style::Pie ? mData.categories : mData.series;
 }
@@ -1478,7 +1780,7 @@ void ChartWidget::toggleHighlight(const QString &label)
 {
     if (!mHighlighted.remove(label))
         mHighlighted.insert(label);
-    update();
+    rerender();
 }
 
 void ChartWidget::toggleHidden(const QString &label)
@@ -1488,7 +1790,7 @@ void ChartWidget::toggleHidden(const QString &label)
         mHidden.insert(label);
         mHighlighted.remove(label);
     }
-    update();
+    rerender();
 }
 
 void ChartWidget::showOnly(const QString &label)
@@ -1513,20 +1815,20 @@ void ChartWidget::showOnly(const QString &label)
         }
         mHidden.remove(label);
     }
-    update();
+    rerender();
 }
 
-bool ChartWidget::isHidden(const QString &label) const
+bool ChartPainter::isHidden(const QString &label) const
 {
     return !is3D() && mHidden.contains(label);
 }
 
-bool ChartWidget::isHighlighted(const QString &label) const
+bool ChartPainter::isHighlighted(const QString &label) const
 {
     return mHighlightActive && mHighlighted.contains(label);
 }
 
-bool ChartWidget::isDimmed(const QString &label) const
+bool ChartPainter::isDimmed(const QString &label) const
 {
     return mHighlightActive && !mHighlighted.contains(label);
 }
@@ -1540,7 +1842,7 @@ int ChartWidget::legendEntryAt(const QPoint &pos) const
     return -1;
 }
 
-QString ChartWidget::elideLabel(const QFontMetrics &fm, const QString &text, int width, const QRectF &rect)
+QString ChartPainter::elideLabel(const QFontMetrics &fm, const QString &text, int width, const QRectF &rect)
 {
     // a truncated label shows its full text as tooltip, see mouseMoveEvent. The widths are rounded, elidedText
     // measures exactly: a label that fits the rounded width isn't elided by a fraction of a pixel
@@ -1575,7 +1877,7 @@ void ChartWidget::chooseLegendColor(int entry)
     if (!color.isValid())
         return;
     mCustomColors.insert(e.label, color);
-    update();
+    rerender();
 }
 
 void ChartWidget::chooseHeightColor(int side)
@@ -1585,10 +1887,10 @@ void ChartWidget::chooseHeightColor(int side)
     if (!color.isValid())
         return;
     target = color;
-    update();
+    rerender();
 }
 
-void ChartWidget::paintColorBar(QPainter &painter, const QRect &area, double zMin, double zMax, double step)
+void ChartPainter::paintColorBar(QPainter &painter, const QRect &area, double zMin, double zMax, double step)
 {
     QFontMetrics fm(painter.font());
     const int height = qMax(8, fm.height() - 4);
@@ -1596,10 +1898,10 @@ void ChartWidget::paintColorBar(QPainter &painter, const QRect &area, double zMi
     QLinearGradient gradient(mColorBar.topLeft(), mColorBar.topRight());
     for (int i = 0; i <= 10; ++i)
         gradient.setColorAt(i / 10.0, heightColor(i / 10.0));
-    painter.setPen(palette().color(QPalette::Mid));
+    painter.setPen(mPalette.color(QPalette::Mid));
     painter.setBrush(gradient);
     painter.drawRect(mColorBar);
-    painter.setPen(palette().color(QPalette::Text));
+    painter.setPen(mPalette.color(QPalette::Text));
     const int y = mColorBar.bottom() + 2 + fm.ascent();
     painter.drawText(QPoint(mColorBar.left(), y), tickText(zMin, step));
     QString max = tickText(zMax, step);
@@ -1624,12 +1926,12 @@ void ChartWidget::contextMenuEvent(QContextMenuEvent *event)
         resetView();
     } else if (chosen == showAll) {
         mHidden.clear();
-        update();
+        rerender();
     } else if (chosen == reset) {
         mCustomColors.clear();
         mLowColor = DefaultLowColor;
         mHighColor = DefaultHighColor;
-        update();
+        rerender();
     }
 }
 

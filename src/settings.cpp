@@ -428,6 +428,7 @@ QHash<SettingsKey, Settings::KeyData> Settings::generateKeys()
     safelyAdd(res, skGdxChartMaxOpen, scUser, {"gdxViewer","chartMaxOpen"}, 5);
     safelyAdd(res, skGdxChartMaxCategories, scUser, {"gdxViewer","chartMaxCategories"}, 2000);
     safelyAdd(res, skGdxChartMaxSeries, scUser, {"gdxViewer","chartMaxSeries"}, 100);
+    safelyAdd(res, skGdxChartMaxRecords, scUser, {"gdxViewer","chartMaxRecords"}, 50000);
 
     // MIRO settings page
     safelyAdd(res, skMiroInstallPath, scUser, {"miro","installationLocation"}, QString());

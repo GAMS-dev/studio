@@ -142,6 +142,7 @@ private:
     void updateChartButton();
     void toggleChart(bool checked);
     void showChart(bool activate);
+    void showChartMenu(const QPoint &pos);
     QString chartKey() const;
 
     void selectAll();

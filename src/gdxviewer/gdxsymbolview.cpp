@@ -170,6 +170,8 @@ GdxSymbolView::GdxSymbolView(QWidget *parent) :
     connect(ui->pbResetSortFilter, &QPushButton::clicked, this, &GdxSymbolView::resetSortFilter);
     connect(ui->pbToggleView, &QPushButton::clicked, this, &GdxSymbolView::toggleView);
     connect(ui->pbChart, &QPushButton::clicked, this, &GdxSymbolView::toggleChart);
+    ui->pbChart->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->pbChart, &QPushButton::customContextMenuRequested, this, &GdxSymbolView::showChartMenu);
     connect(ChartTracker::instance(), &ChartTracker::changed, this, &GdxSymbolView::updateChartButton);
 
     connect(ui->pbSearchPrev, &QPushButton::clicked, this, [this](){ onSearch(true); });
@@ -829,7 +831,7 @@ void GdxSymbolView::updateChartButton()
     ui->pbChart->setEnabled(open || (enabled && !limited));
     ui->pbChart->setChecked(open);
     if (open)
-        ui->pbChart->setToolTip("Closes the chart of this symbol");
+        ui->pbChart->setToolTip("Closes the chart of this symbol, right-click to change the chart type");
     else if (!numeric)
         ui->pbChart->setToolTip("Chart: only available for parameters, variables and equations");
     else if (!mTableView)
@@ -839,9 +841,42 @@ void GdxSymbolView::updateChartButton()
                                         "(the maximum can be changed in Settings, GDX Viewer)")
                                 .arg(Settings::settings()->toInt(skGdxChartMaxOpen)));
     else
-        ui->pbChart->setToolTip("Shows the visible content of the table view as chart");
+        ui->pbChart->setToolTip("Shows the visible content of the table view as chart, right-click to choose the chart type");
     if (mChartDialog)
         mChartDialog->setTableViewActive(mTableView);
+}
+
+/// \brief The context menu of the chart button: opens the chart with the chosen type, or changes the type of the open chart.
+void GdxSymbolView::showChartMenu(const QPoint &pos)
+{
+    if (!ui->pbChart->isEnabled())
+        return;
+    const bool open = mChartDialog && mChartDialog->isOpen();
+    const ChartWidget::Style current = open ? mChartDialog->chartStyle() : ChartDialog::defaultStyle(mSym->dim());
+    QMenu menu(this);
+    menu.setToolTipsVisible(true);
+    menu.addSection(open ? "Change the chart type" : "Show the chart as");
+    for (ChartWidget::Style style : ChartWidget::styles()) {
+        QAction *action = menu.addAction(ChartWidget::styleName(style));
+        action->setCheckable(true);
+        action->setChecked(style == current);
+        action->setToolTip(ChartDialog::styleDescription(style));
+        action->setData(int(style));
+    }
+    QAction *chosen = menu.exec(ui->pbChart->mapToGlobal(pos));
+    if (!chosen)
+        return;
+    const ChartWidget::Style style = ChartWidget::Style(chosen->data().toInt());
+    if (!mChartDialog) {
+        // a new chart starts with the chosen type right away
+        const SettingsKey key = mSym->dim() >= 3 ? SettingsKey::skGdxChartTypeHighDim : SettingsKey::skGdxChartTypeLowDim;
+        Settings::settings()->setString(key, ChartWidget::styleKey(style));
+    }
+    if (!open)
+        showChart(true);
+    if (mChartDialog)
+        mChartDialog->setChartStyle(style);   // a restored chart state may have brought another type
+    updateChartButton();
 }
 
 void GdxSymbolView::toggleChart(bool checked)
