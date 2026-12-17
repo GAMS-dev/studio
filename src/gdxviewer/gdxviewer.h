@@ -91,7 +91,8 @@ private slots:
     void on_pbExport_clicked();
 
 private:
-    void loadSymbol(GdxSymbol *selectedSymbol, GdxSymbolView *symView, GdxSymbolViewState *symViewState);  // runs in a thread
+    void loadSymbol(GdxSymbol *selectedSymbol, GdxSymbolView *symView, GdxSymbolViewState *symViewState,
+                    int generation);  // runs in a thread
     void startLoading(GdxSymbol *symbol);
     void copySelectionToClipboard();
     int init(bool quiet = false);
@@ -114,6 +115,7 @@ private:
     QString mGdxFile;
     QString mProjectName;
     QList<QFuture<void>> mLoading;      // running threads that load a symbol
+    int mLoadGeneration = 0;            // counts the reloads: a load of an earlier one is outdated
     QSet<GdxSymbol*> mChartSymbols;     // symbols loaded to restore their chart, they needn't be selected
     QString mSystemDirectory;
     bool mIsInitialized = false;

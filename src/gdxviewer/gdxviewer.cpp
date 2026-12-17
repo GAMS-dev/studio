@@ -285,18 +285,22 @@ void GdxViewer::startLoading(GdxSymbol *symbol)
     // has finished, and the state of the symbol after it has been applied, which follows the loading.
     GdxSymbolView *symView = symbolViewByName(symbol->name());
     GdxSymbolViewState *symViewState = mState ? mState->symbolViewState(symbol->name()) : nullptr;
-    mLoading << QtConcurrent::run(&GdxViewer::loadSymbol, this, symbol, symView, symViewState);
+    mLoading << QtConcurrent::run(&GdxViewer::loadSymbol, this, symbol, symView, symViewState, mLoadGeneration);
 }
 
-void GdxViewer::loadSymbol(GdxSymbol *selectedSymbol, GdxSymbolView *symView, GdxSymbolViewState *symViewState)
+void GdxViewer::loadSymbol(GdxSymbol *selectedSymbol, GdxSymbolView *symView, GdxSymbolViewState *symViewState,
+                           int generation)
 {
     bool ok = selectedSymbol->loadData();
     if (ok) {
         QString symName = selectedSymbol->name();
         if (symView && symViewState)
             symView->applyFilters(symViewState);
-        QTimer::singleShot(0,this, [this, symName](){
-            // the file may have been released or reloaded in the meantime
+        QTimer::singleShot(0,this, [this, symName, generation](){
+            // the file may have been released or reloaded in the meantime: a symbol of the same name may be
+            // loading again, applying the state now would delete it while the new loading uses it
+            if (generation != mLoadGeneration)
+                return;
             GdxSymbol* selectedSymbolNew = mGdxSymbolTable ? mGdxSymbolTable->getSymbolByName(symName) : nullptr;
             if (selectedSymbolNew && selectedSymbolNew->isLoaded()) {
                 if (selectedSymbolNew->isDataTruncated()) {
@@ -409,6 +413,7 @@ void GdxViewer::freeSymbols()
         }
     }
     mLoading.clear();
+    ++mLoadGeneration;
     mChartSymbols.clear();
 
     disconnect(ui->tvSymbols->selectionModel(), &QItemSelectionModel::selectionChanged, this, &GdxViewer::updateSelectedSymbol);

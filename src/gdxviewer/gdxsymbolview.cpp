@@ -828,12 +828,6 @@ void GdxSymbolView::updateHeatmapButton()
 
 void GdxSymbolView::updateChartButton()
 {
-    // the chart may belong to another view of the same file (a tab and the pinned view): its open state is
-    // kept here, too, so that a state saved by this view does not reopen a closed chart
-    if (mSym && !mChartDialog) {
-        if (const ChartDialog *chart = ChartDialog::find(chartKey()))
-            mChartState = chart->saveState();
-    }
     bool numeric = mSym && (mSym->type() == GMS_DT_PAR || mSym->type() == GMS_DT_VAR || mSym->type() == GMS_DT_EQU);
     bool enabled = numeric && mSym->isLoaded() && mSym->dim() >= 1 && mTableView;
     // the chart of this symbol can always be closed, a new one is only opened below the limit
@@ -1242,12 +1236,10 @@ void GdxSymbolView::applyState(GdxSymbolViewState* symViewState)
     mStateInitialized = true;
 
     mChartState = symViewState->chartState();
-    if (ChartDialog::isOpen(mChartState)) {
-        // a pinned view of the same file doesn't open the chart again
-        ChartDialog *other = ChartDialog::find(chartKey());
-        if (!other || !other->isOpen())
-            showChart(false);
-    }
+    // if another view of the same file has the chart (open or closed), the stored state is outdated for this
+    // view, e.g. a newly pinned view starts from a state that can be older than the closing of the chart
+    if (ChartDialog::isOpen(mChartState) && !ChartDialog::find(chartKey()))
+        showChart(false);
 }
 
 void GdxSymbolView::applyFilters(GdxSymbolViewState *symViewState)
@@ -1318,9 +1310,12 @@ void GdxSymbolView::saveState(GdxSymbolViewState* symViewState)
     }
     symViewState->setShowHeatmap(ui->tbHeatmap->isChecked());
     symViewState->setHeatmapUseFilter(ui->cbHeatmapFilter->isChecked());
-    // the chart may belong to another view of the same file, see applyState()
-    const ChartDialog *chart = mChartDialog ? mChartDialog.data() : ChartDialog::find(chartKey());
-    symViewState->setChartState(chart ? chart->saveState() : mChartState);
+    // only the view that owns the chart stores it as open: another view of the same file (a tab and the pinned
+    // view) must not reopen it, e.g. after the owner was closed, or take it over when the file is reloaded
+    QVariantMap chartState = mChartDialog ? mChartDialog->saveState() : mChartState;
+    if (!mChartDialog && !chartState.isEmpty())
+        chartState.insert("open", false);
+    symViewState->setChartState(chartState);
 }
 
 void GdxSymbolView::saveFilters(GdxSymbolViewState *symViewState)
