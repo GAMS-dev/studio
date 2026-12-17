@@ -83,6 +83,12 @@ GdxViewer::GdxViewer(const QString &gdxFile, const QString &systemDirectory, con
 
 GdxViewer::~GdxViewer()
 {
+    // the slots of this viewer must not be called while it is destroyed: e.g. deleting the focused child in
+    // ~QWidget() changes the focus, and the slot would run on an object that is no GdxViewer anymore
+    disconnect(qApp, nullptr, this, nullptr);
+    disconnect(ui->lineEdit, nullptr, this, nullptr);
+    if (mSymbolTableProxyModel)
+        disconnect(mSymbolTableProxyModel, nullptr, this, nullptr);
     delete mExportDialog;
     freeSymbols();
     delete mState;
