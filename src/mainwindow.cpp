@@ -771,7 +771,7 @@ void MainWindow::adjustFonts()
     ui->dockProjectView->setFont(f);
     ui->dockProcessLog->setFont(f);
     ui->dockHelpView->setFont(f);
-    mGamsParameterEditor->dockChild()->setFont(f);
+    mGamsParameterEditor->dockChild()->setFont(getEditorFont(fgTable));
 
     f.setPointSizeF(f.pointSizeF() * fontFactorStatusbar);
     ui->statusBar->setFont(f);
@@ -1202,7 +1202,11 @@ void MainWindow::updateLogTabToolTip(PExLogNode *logNode)
     if (!logNode->file()->isOpen()) return;
     int index = ui->logTabs->indexOf(logNode->file()->editors().first());
     if (index < 0) return;
-    const QString file = logNode->logFile();
+    setLogTabToolTip(index, logNode->logFile());
+}
+
+void MainWindow::setLogTabToolTip(int index, const QString &file)
+{
     ui->logTabs->setTabToolTip(index, file.isEmpty() ? QString("The log isn't written to a file")
                                                      : "<p style='white-space:pre'>"+QDir::toNativeSeparators(file)+"</p>");
 }
@@ -3272,7 +3276,8 @@ void MainWindow::on_actionShow_System_Log_triggered()
 {
     int index = ui->logTabs->indexOf(mSyslog);
     if (index < 0) {
-        ui->logTabs->addTab(mSyslog, ViewStrings::SystemLog);
+        index = ui->logTabs->addTab(mSyslog, ViewStrings::SystemLog);
+        setLogTabToolTip(index, Application::studioLogFile());
         ui->logTabs->setCurrentWidget(mSyslog);
     } else {
         ui->logTabs->setCurrentIndex(index);
@@ -3560,22 +3565,6 @@ void MainWindow::restoreFromSettings()
     ui->actionNewAlternative->setToolTip(CNewAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 2 : 3));
     ui->actionOpenAlternative->setText(COpenAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 0 : 1));
     ui->actionOpenAlternative->setToolTip(COpenAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 2 : 3));
-
-    // help
-#ifdef QWEBENGINE
-    if (mHelpWidget) {
-        const QVariantList joHelp = settings->toList(skHelpBookmarks);
-        QMap<QString, QString> bookmarkMap;
-        for (const QVariant &joVal: joHelp) {
-            if (!joVal.canConvert(QMetaType(QMetaType::QVariantMap))) continue;
-            QVariantMap entry = joVal.toMap();
-            bookmarkMap.insert(entry.value("location").toString(), entry.value("name").toString());
-        }
-        mHelpWidget->setBookmarkMap(bookmarkMap);
-        double hZoom = settings->toDouble(skHelpZoomFactor);
-        mHelpWidget->setZoomFactor(hZoom > 0.0 ? hZoom : 1.0);
-    }
-#endif
 
     // tool-/menubar
     setProjectViewVisibility(settings->toBool(skViewProject));
@@ -5087,7 +5076,8 @@ void MainWindow::updateSystemLogTab(bool focus)
         on_actionShow_System_Log_triggered();
     } else {
         if (ui->logTabs->indexOf(mSyslog) < 0) {
-            ui->logTabs->insertTab(0, mSyslog, ViewStrings::SystemLog);
+            int index = ui->logTabs->insertTab(0, mSyslog, ViewStrings::SystemLog);
+            setLogTabToolTip(index, Application::studioLogFile());
         }
         ui->logTabs->updateSystemLogTab();
     }
@@ -6677,7 +6667,24 @@ bool MainWindow::webEnginePermitted()
     mHelpWidget = new help::HelpWidget(this);
     ui->dockHelpView->setWidget(mHelpWidget);
     ui->dockHelpView->hide();
+    restoreHelpSettings();
     return mHelpWidget;
+}
+
+void MainWindow::restoreHelpSettings()
+{
+    // Restore the bookmarks and the zoom factor
+    const Settings *settings = Settings::settings();
+    const QVariantList joHelp = settings->toList(skHelpBookmarks);
+    QMap<QString, QString> bookmarkMap;
+    for (const QVariant &joVal: joHelp) {
+        if (!joVal.canConvert(QMetaType(QMetaType::QVariantMap))) continue;
+        QVariantMap entry = joVal.toMap();
+        bookmarkMap.insert(entry.value("location").toString(), entry.value("name").toString());
+    }
+    mHelpWidget->setBookmarkMap(bookmarkMap);
+    double hZoom = settings->toDouble(skHelpZoomFactor);
+    mHelpWidget->setZoomFactor(hZoom > 0.0 ? hZoom : 1.0);
 }
 #endif
 

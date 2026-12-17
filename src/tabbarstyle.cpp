@@ -24,6 +24,7 @@
 
 #include <QStyleOptionTab>
 #include <QPainter>
+#include <QtMath>
 
 namespace {
 constexpr int cTextMargin = 12;
@@ -32,8 +33,6 @@ constexpr int cSpacing    = 4;
 
 namespace gams {
 namespace studio {
-
-QRegularExpression TabBarStyle::RexSystemLog = QRegularExpression(QString("^%1 \\(\\d+\\)$").arg(ViewStrings::SystemLog));
 
 // Special remarks: If this is assigned to mainTabs-tabBar, the drawControl is accidently also called for other tabBars
 // (Qt 15.2)        like logTabs and the SettingsDialog tabs. However this isn't true for the sizeFromContents. That
@@ -49,6 +48,29 @@ TabBarStyle::TabBarStyle(QTabWidget *mainTabs, QTabWidget *logTabs, const QStrin
         FATAL() << "MainTabs and LogTabs need to be defined";
     mMainTabs->tabBar()->setStyle(this);
     mLogTabs->tabBar()->setStyle(this);
+}
+
+QTabWidget *TabBarStyle::tabWidgetOf(const QWidget *tabBar) const
+{
+    return !tabBar ? nullptr : tabBar == mMainTabs->tabBar() ? mMainTabs : tabBar == mLogTabs->tabBar() ? mLogTabs : nullptr;
+}
+
+QRect TabBarStyle::contentRect(const QStyleOptionTab *tab) const
+{
+    // The area for the icon and the text of a tab, has to match the width calculated in sizeFromContents().
+    QRect rect = tab->rect.marginsRemoved(QMargins(cTextMargin, 0, cTextMargin, 0));
+    if (tab->leftButtonSize.width() > 0)
+        rect.setLeft(rect.left() + tab->leftButtonSize.width() + cSpacing);
+    if (tab->rightButtonSize.width() > 0)
+        rect.setRight(rect.right() - tab->rightButtonSize.width() - cSpacing);
+    return rect;
+}
+
+bool TabBarStyle::isMarkedSystemLog(const QTabWidget *tabWidget, int tabIndex) const
+{
+    static const QRegularExpression rex(QString("^%1 \\(\\d+\\)$").arg(ViewStrings::SystemLog));
+    // the text of the QStyleOptionTab may be elided, so it can't be used here
+    return tabWidget == mLogTabs && rex.match(tabWidget->tabText(tabIndex)).hasMatch();
 }
 
 int TabBarStyle::platformGetDyLifter(QTabWidget::TabPosition tabPos, bool isCurrent) const
@@ -105,8 +127,7 @@ QSize TabBarStyle::sizeFromContents(QStyle::ContentsType type, const QStyleOptio
     if (type != CT_TabBarTab)
         return res;
 
-    QTabWidget *tabWidget = widget == mMainTabs->tabBar() ? mMainTabs
-                            : widget == mLogTabs->tabBar()  ? mLogTabs : nullptr;
+    QTabWidget *tabWidget = tabWidgetOf(widget);
     const auto *tab = qstyleoption_cast<const QStyleOptionTab *>(option);
     if (!tabWidget || !tab)
         return res;
@@ -115,11 +136,11 @@ QSize TabBarStyle::sizeFromContents(QStyle::ContentsType type, const QStyleOptio
 
     QFont font = widget->font();
     const QString text = platformGetText(tab->text, tabWidget->widget(tab->tabIndex));
-    if (tabWidget == mLogTabs && RexSystemLog.match(text).hasMatch())
+    if (isMarkedSystemLog(tabWidget, tab->tabIndex))
         font.setBold(true);
-    const QFontMetrics fm(font);
 
-    int width = cTextMargin + fm.horizontalAdvance(text) + cTextMargin;
+    // rounded up, as a fraction of a pixel is enough to get the text elided
+    int width = cTextMargin + qCeil(QFontMetricsF(font).horizontalAdvance(text)) + 1 + cTextMargin;
     if (tab->leftButtonSize.width() > 0)
         width += tab->leftButtonSize.width() + cSpacing;
     if (tab->rightButtonSize.width() > 0)
@@ -134,7 +155,7 @@ QSize TabBarStyle::sizeFromContents(QStyle::ContentsType type, const QStyleOptio
 void TabBarStyle::drawControl(QStyle::ControlElement element, const QStyleOption *option,
                                             QPainter *painter, const QWidget *widget) const
 {
-    QTabWidget *tabWidget = widget == mMainTabs->tabBar() ? mMainTabs : widget == mLogTabs->tabBar() ? mLogTabs : nullptr;
+    QTabWidget *tabWidget = tabWidgetOf(widget);
     if (tabWidget) {
         if (const QStyleOptionTab *tab = qstyleoption_cast<const QStyleOptionTab *>(option)) {
             // tab element
@@ -156,13 +177,9 @@ void TabBarStyle::drawControl(QStyle::ControlElement element, const QStyleOption
                 const bool selected = tab->state.testFlag(State_Selected);
                 const TabState state = getState(tabWidget->widget(tab->tabIndex), selected);
 
-                QRect textRect = tab->rect.marginsRemoved(QMargins(12, 0, 12, 0));
+                QRect textRect = contentRect(tab);
                 if (int dy = platformGetDyLifter(tabWidget->tabPosition(), selected))
                     textRect.translate(0, dy);
-                if (tab->leftButtonSize.width() > 0)
-                    textRect.setLeft(textRect.left() + tab->leftButtonSize.width() + 4);
-                if (tab->rightButtonSize.width() > 0)
-                    textRect.setRight(textRect.right() - tab->rightButtonSize.width() - 4);
 
                 painter->save();
                 if (!tab->icon.isNull()) {
@@ -183,7 +200,7 @@ void TabBarStyle::drawControl(QStyle::ControlElement element, const QStyleOption
 
                 // Text
                 QString text = platformGetText(tab->text, tabWidget->widget(tab->tabIndex));
-                if (widget == mLogTabs->tabBar() && RexSystemLog.match(text).hasMatch()) {
+                if (isMarkedSystemLog(tabWidget, tab->tabIndex)) {
                     QFont font = painter->font();
                     font.setBold(true);
                     painter->setFont(font);
@@ -220,6 +237,21 @@ void TabBarStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *op
     }
 
     QProxyStyle::drawPrimitive(element, option, painter, widget);
+}
+
+QRect TabBarStyle::subElementRect(SubElement element, const QStyleOption *option, const QWidget *widget) const
+{
+    // QTabBar elides the text to the width of this area before the tab is drawn. The area of the base style is smaller
+    // than the one used in drawControl(), especially on macOS.
+    const QTabWidget *tabWidget = element == SE_TabBarTabText ? tabWidgetOf(widget) : nullptr;
+    const auto *tab = qstyleoption_cast<const QStyleOptionTab *>(option);
+    if (tabWidget && tab && tabWidget->tabPosition() != QTabWidget::West && tabWidget->tabPosition() != QTabWidget::East) {
+        QRect rect = contentRect(tab);
+        if (!tab->icon.isNull())
+            rect.setWidth(rect.width() - tab->iconSize.width() - cSpacing);
+        return rect;
+    }
+    return QProxyStyle::subElementRect(element, option, widget);
 }
 
 int TabBarStyle::styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget, QStyleHintReturn *returnData) const

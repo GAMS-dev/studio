@@ -230,6 +230,7 @@ public slots:
     void extraSelectionsUpdated();
 #ifdef QWEBENGINE
     bool webEnginePermitted();
+    void restoreHelpSettings();
 #endif
 
 private slots:
@@ -456,6 +457,7 @@ protected:
     void initLogContextMenu(TextView *logView);
     void addLogFileActions(QMenu *menu, QWidget *logWidget);
     void updateLogTabToolTip(PExLogNode *logNode);
+    void setLogTabToolTip(int index, const QString &file);
     QTabWidget* mainTabs();
     void initGamsStandardPaths();
     QWidget *otherEdit();

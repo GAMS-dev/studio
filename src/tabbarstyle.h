@@ -38,9 +38,13 @@ public:
     QSize sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget) const override;
     void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget) const override;
     void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter, const QWidget *widget) const override;
+    QRect subElementRect(SubElement element, const QStyleOption *option, const QWidget *widget = nullptr) const override;
     int styleHint(StyleHint hint, const QStyleOption *option = nullptr, const QWidget *widget = nullptr, QStyleHintReturn *returnData = nullptr) const override;
 
 private:
+    QTabWidget *tabWidgetOf(const QWidget *tabBar) const;
+    QRect contentRect(const QStyleOptionTab *tab) const;
+    bool isMarkedSystemLog(const QTabWidget *tabWidget, int tabIndex) const;
     TabState getState(const QWidget *tabWidget, bool selected) const;
     QString platformGetText(const QString &text, const QWidget *tabWidget) const;
     int platformGetDyLifter(QTabWidget::TabPosition tabPos, bool isCurrent) const;
@@ -49,8 +53,6 @@ private:
 private:
     QTabWidget *mMainTabs;
     QTabWidget *mLogTabs;
-
-    static QRegularExpression RexSystemLog;
 
     // QStyle interface
 public:
