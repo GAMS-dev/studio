@@ -284,6 +284,10 @@ private:
     QSize mImageSize;
     qreal mImageRatio = 0.0;
     int mImageLegendScroll = 0;         // scrolling the legend only paints the legend over the image
+    // the legend places of the image, restored when the legend is scrolled back to the place of the image
+    QList<LegendEntry> mImageLegendEntries;
+    QRect mImageLegendUp;
+    QRect mImageLegendDown;
     bool mDirty = true;
     bool mRepaint = false;              // painting again when the current one is finished
     QThread *mThread = nullptr;

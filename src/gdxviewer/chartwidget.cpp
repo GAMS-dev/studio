@@ -278,8 +278,12 @@ void ChartWidget::paintingFinished()
     if (!job->cancel) {
         mImage = job->image;
         mImageLegendScroll = job->chart.legendScroll();
-        if (job->chart.dataVersion() == mDataVersion)
+        if (job->chart.dataVersion() == mDataVersion) {
             takeResults(job->chart);
+            mImageLegendEntries = mLegendEntries;
+            mImageLegendUp = mLegendUp;
+            mImageLegendDown = mLegendDown;
+        }
         else
             mDirty = true;
     }
@@ -311,9 +315,15 @@ QImage ChartWidget::currentImage()
 
 void ChartWidget::paintLegendOverlay(QPainter &painter)
 {
-    if (mImage.isNull() || mImage.deviceIndependentSize().toSize() != size() || mLegendRect.isEmpty()
-            || mLegendScroll == mImageLegendScroll)
+    if (mImage.isNull() || mImage.deviceIndependentSize().toSize() != size() || mLegendRect.isEmpty())
         return;
+    if (mLegendScroll == mImageLegendScroll) {
+        // scrolled back: the image shows the legend, its places apply again
+        mLegendEntries = mImageLegendEntries;
+        mLegendUp = mImageLegendUp;
+        mLegendDown = mImageLegendDown;
+        return;
+    }
     // the legend was scrolled: it is painted again over the image, the chart itself is unchanged
     painter.save();
     painter.fillRect(mLegendRect, palette().color(QPalette::Base));

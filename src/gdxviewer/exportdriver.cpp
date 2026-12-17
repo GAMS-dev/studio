@@ -41,6 +41,14 @@ static int sanitizedTvColDim(int tvColDim, const QList<int> &tvDimOrder, int sym
     return (symDim > 1 ? 1 : 0) + (hasAttrDim ? 1 : 0);
 }
 
+/// \brief The view of the symbol if its saved state is applied: a view that is still loading (e.g. for a
+/// restored chart) has default settings, then the saved state is used.
+GdxSymbolView *ExportDriver::initializedSymbolView(GdxSymbol *sym) const
+{
+    GdxSymbolView *symView = mGdxViewer->symbolViewByName(sym->name());
+    return symView && symView->stateInitialized() ? symView : nullptr;
+}
+
 ExportDriver::ExportDriver(GdxViewer *gdxViewer, ExportModel *exportModel, QObject *parent)
     : QObject (parent),
       mProc(new ConnectProcess(this)),
@@ -165,7 +173,7 @@ QString ExportDriver::generateExcelWriter(const QString &excelFile, bool applyFi
         bool hasAttrDim = isVarEqu && !mNoAttributes.contains(sym->name());
 
         GdxSymbolViewState *symViewState = getSymbolViewState(sym->aliasedSymbol());
-        GdxSymbolView *symView = mGdxViewer->symbolViewByName(sym->name());
+        GdxSymbolView *symView = initializedSymbolView(sym);
         if (symView && symView->isTableViewActive()) {
             columnDimension = hasAttrDim ? symView->getTvModel()->tvColDim() : 0;
         }
@@ -205,7 +213,7 @@ QString ExportDriver::generateProjections(bool applyFilters, bool hiddenAttribut
             else {
                 GdxSymbolViewState *symViewState = getSymbolViewState(sym->aliasedSymbol());
                 QList<bool> attributes;
-                GdxSymbolView *symView = mGdxViewer->symbolViewByName(sym->name());
+                GdxSymbolView *symView = initializedSymbolView(sym);
                 if (symView)
                     attributes = symView->showAttributes();
                 else if (symViewState)
@@ -484,7 +492,7 @@ QString ExportDriver::generateDomainsNew(GdxSymbol *sym, bool includeAttrDim)
     if (ed > 0) {
         GdxSymbolViewState *symViewState = getSymbolViewState(sym);
         QList<int> dimOrder;
-        GdxSymbolView *symView = mGdxViewer->symbolViewByName(sym->name());
+        GdxSymbolView *symView = initializedSymbolView(sym);
         if (symView) {
             if (symView->isTableViewActive())
                 dimOrder = symView->getTvModel()->tvDimOrder();

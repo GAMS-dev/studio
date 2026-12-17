@@ -521,6 +521,11 @@ bool ChartDialog::eventFilter(QObject *watched, QEvent *event)
 void ChartDialog::hideEvent(QHideEvent *event)
 {
     mHintButton->setChecked(false);
+    // a copy that waits for the painting is dropped, it must not replace the clipboard later
+    if (mCopyPending) {
+        mCopyPending = false;
+        mCopyButton->setText("Copy Image");
+    }
     DockWidget::hideEvent(event);
 }
 

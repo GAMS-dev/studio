@@ -31,6 +31,8 @@ namespace gams {
 namespace studio {
 namespace gdxviewer {
 
+class GdxSymbolView;
+
 class ExportDriver : public QObject
 {
     Q_OBJECT
@@ -75,6 +77,7 @@ private:
     bool hasActiveFilter(GdxSymbol *sym);
 
     GdxSymbolViewState *getSymbolViewState(GdxSymbol *sym);
+    GdxSymbolView *initializedSymbolView(GdxSymbol *sym) const;
 };
 
 } // namespace gdxviewer

@@ -83,6 +83,7 @@ private:
     QRect mFloatRect;
     QRect mNormalRect;          // the place before covering the screen
     bool mFullScreen = false;
+    bool mRestoreNormal = false;    // docked from the full screen view, see topLevelChanged
     bool mRaiseOnDock = false;  // docked by a double-click: it becomes the current tab
 };
 

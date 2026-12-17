@@ -1650,17 +1650,18 @@ void MainWindow::closeHelpView()
 
 void MainWindow::outputViewVisibiltyChanged(bool visibility)
 {
-    ui->actionProcess_Log->setChecked(visibility || !tabifiedDockWidgets(ui->dockProcessLog).isEmpty());
+    // hidden behind another tab it is still open; when closed, Qt still lists its tab partners at this point
+    ui->actionProcess_Log->setChecked(visibility || !ui->dockProcessLog->isHidden());
 }
 
 void MainWindow::projectViewVisibiltyChanged(bool visibility)
 {
-    ui->actionProject_View->setChecked(visibility || !tabifiedDockWidgets(ui->dockProjectView).isEmpty());
+    ui->actionProject_View->setChecked(visibility || !ui->dockProjectView->isHidden());
 }
 
 void MainWindow::helpViewVisibilityChanged(bool visibility)
 {
-    ui->actionHelp_View->setChecked(visibility || !tabifiedDockWidgets(ui->dockHelpView).isEmpty());
+    ui->actionHelp_View->setChecked(visibility || !ui->dockHelpView->isHidden());
 }
 
 void MainWindow::toolbarVisibilityChanged(bool visibility)

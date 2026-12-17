@@ -135,8 +135,19 @@ void DockWidget::init()
             mOnTop->setChecked(false);
             mOnTop->blockSignals(false);
         }
-        if (!floating)
+        if (!floating && mFullScreen) {
+            // docked from the full screen view: undocked again, it gets its normal size
             mFullScreen = false;
+            mRestoreNormal = mNormalRect.isValid();
+        }
+        if (floating && mRestoreNormal) {
+            mRestoreNormal = false;
+            const QRect normal = mNormalRect;
+            QTimer::singleShot(0, this, [this, normal]() {
+                if (isFloating() && QGuiApplication::screenAt(normal.center()))
+                    setGeometry(normal);
+            });
+        }
         if (!floating && mRaiseOnDock) {
             // a tab of the dock area that is docked by a double-click becomes the current one
             mRaiseOnDock = false;
