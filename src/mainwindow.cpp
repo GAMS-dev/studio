@@ -444,13 +444,6 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     mFileMetaRepo.completer()->setCasing(CodeCompleterCasing(Settings::settings()->toInt(skEdCompleterCasing)));
-    // stack help under output
-    if (tabifiedDockWidgets(ui->dockHelpView).contains(ui->dockProcessLog)) {
-        ui->dockHelpView->setFloating(true);
-        tabifyDockWidget(ui->dockProcessLog, ui->dockHelpView);
-        ui->dockHelpView->setFloating(false);
-    }
-
     mSyslog = new SystemLogEdit(this);
     mSyslog->setProperty("SYS", "LOG");
     ViewHelper::initEditorType(mSyslog, EditorType::syslog);
@@ -3380,7 +3373,8 @@ void MainWindow::updateAndSaveSettings()
         settings->setSize(skWinSize, size());
         settings->setPoint(skWinPos, frameGeometry().topLeft());
     }
-    settings->setByteArray(skWinState, saveState());
+    // closed before the main window has been shown: the stored state is kept
+    settings->setByteArray(skWinState, mWindowStatePending ? mPendingWindowState : saveState());
     settings->setBool(skWinMaximized, isMaximized() || (mMaximizedBeforeFullScreen && isFullScreen()));
     settings->setBool(skWinFullScreen, isFullScreen());
 
@@ -3492,7 +3486,9 @@ void MainWindow::restoreFromSettings()
         setWindowState(windowState() | Qt::WindowMaximized);
     }
     ui->actionFull_Screen->setChecked(settings->toBool(skWinFullScreen));
-    restoreState(settings->toByteArray(skWinState));
+    // the docks are restored when the main window has been shown, see applyWindowState()
+    mPendingWindowState = settings->toByteArray(skWinState);
+    mWindowStatePending = true;
     ui->actionNewAlternative->setText(CNewAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 0 : 1));
     ui->actionNewAlternative->setToolTip(CNewAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 2 : 3));
     ui->actionOpenAlternative->setText(COpenAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 0 : 1));
@@ -4843,8 +4839,54 @@ void MainWindow::parameterRunChanged()
         mGamsParameterEditor->runDefaultAction();
 }
 
+/// \brief Restores the docks and toolbars of the previous session.
+/// The main window must be visible: restored while hidden and maximized, Qt keeps the restored layout until it fits
+/// the window. Adding, deleting, or floating dock widgets meanwhile (e.g. charts of restored GDX files) leaves dangling
+/// pointers in it, which crashes Studio when the layout is applied later.
+/// It waits until the window is on the screen, at most a second: a maximized window gets its size only then, and a
+/// layout restored before would squeeze the docks.
+void MainWindow::applyWindowState()
+{
+    if (!mWindowStatePending || !isVisible())
+        return;
+    if (windowHandle() && !windowHandle()->isExposed() && mWindowStateTimer.elapsed() < 1000) {
+        QTimer::singleShot(10, this, &MainWindow::applyWindowState);
+        return;
+    }
+    mWindowStatePending = false;
+    restoreState(mPendingWindowState);
+    mPendingWindowState.clear();
+
+    // the views follow the settings, as before when the state was restored first
+    ui->dockProjectView->setVisible(ui->actionProject_View->isChecked());
+    ui->dockProcessLog->setVisible(ui->actionProcess_Log->isChecked());
+#ifdef QWEBENGINE
+    if (webEnginePermitted())
+        ui->dockHelpView->setVisible(ui->actionHelp_View->isChecked());
+#endif
+    mGamsParameterEditor->extendedEditor()->setVisible(ui->actionToggle_Extended_Parameter_Editor->isChecked());
+
+    // stack help under output
+    if (tabifiedDockWidgets(ui->dockHelpView).contains(ui->dockProcessLog)) {
+        ui->dockHelpView->setFloating(true);
+        tabifyDockWidget(ui->dockProcessLog, ui->dockHelpView);
+        ui->dockHelpView->setFloating(false);
+    }
+}
+
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    if (mWindowStatePending && !mWindowStateTimer.isValid()) {
+        mWindowStateTimer.start();
+        applyWindowState();
+    }
+}
+
 void MainWindow::initDelayedElements()
 {
+    // before the tabs are restored: the charts of GDX files are dock widgets
+    applyWindowState();
     adjustFonts();
     Settings *settings = Settings::settings();
     projectRepo()->readList(settings->toList(skProjects));
@@ -7226,6 +7268,8 @@ void MainWindow::on_actionReset_Views_triggered()
 
 void MainWindow::resetViews()
 {
+    mWindowStatePending = false;
+    mPendingWindowState.clear();
     setWindowState(Qt::WindowNoState);
     ui->actionFull_Screen->setChecked(false);
 

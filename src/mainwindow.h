@@ -22,6 +22,7 @@
 
 #include <QMainWindow>
 #include <QMessageBox>
+#include <QElapsedTimer>
 
 #include "file/fileevent.h"
 #include "file/filemetarepo.h"
@@ -444,6 +445,7 @@ protected:
     bool event(QEvent *event) override;
     void moveEvent(QMoveEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
     void updateRecentEdit(QWidget *old, QWidget *now);
     void checkDefaultWorkDir();
@@ -524,6 +526,7 @@ private:
     void addToHistory(const QString &filePath);
     bool terminateProcessesConditionally(const QList<PExProjectNode *> &projects);
     void restoreFromSettings();
+    void applyWindowState();
     QString currentPath(OpenPathScope scope);
     neos::NeosProcess *createNeosProcess();
     bool executePrepare(PExProjectNode *project, const QString &commandLineStr, AbstractProcess* process = nullptr
@@ -623,6 +626,10 @@ private:
     int mTimerID;
     QList<int> mClosedTabsIndexes;
     bool mMaximizedBeforeFullScreen;
+    // the stored state of the docks and toolbars, applied when the main window has been shown
+    QByteArray mPendingWindowState;
+    bool mWindowStatePending = false;
+    QElapsedTimer mWindowStateTimer;    // started when the main window is shown first
     bool mIgnoreSslErrors = false;
     bool mNeosNoDialog = false;
     int mCurrentMainTab = -1;
