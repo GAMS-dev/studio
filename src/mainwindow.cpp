@@ -17,6 +17,8 @@
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
+#include <QPointer>
+#include <QSaveFile>
 #include <QtConcurrent>
 #include <QSslSocket>
 #include <QtWidgets>
@@ -1155,47 +1157,68 @@ void MainWindow::openLogLocation(QWidget *logWidget)
 void MainWindow::exportLog(QWidget *logWidget)
 {
     if (!isLogWidget(logWidget)) return;
+    const bool isSyslog = logWidget == mSyslog;
     QString path;
     QString text;
-    QString logFile;        // the complete log, the log view keeps only a part of long logs
     bool shortened = false;
-    if (logWidget == mSyslog) {
-        path = CommonPaths::studioDocumentsDir() + "/system.log";
-        text = mSyslog->toPlainText();
-    } else {
-        logFile = existingLogFile(logWidget);
-        if (logFile.isEmpty()) {
-            // take the text before the dialog is opened: the log may change or be closed meanwhile
-            TextView *view = ViewHelper::toTextView(logWidget);
+    // the text of the log view is taken before the dialog is opened: the log may be closed meanwhile
+    auto takeViewText = [&](QWidget *widget) {
+        if (isSyslog) {
+            text = mSyslog->toPlainText();
+        } else if (TextView *view = ViewHelper::toTextView(widget)) {
             text = view->memoryText();
             shortened = view->isMemoryTextShortened();
         }
-        if (FileMeta *fm = mFileMetaRepo.fileMeta(logWidget)) {
-            QFileInfo fi(fm->location());
-            path = fi.path() + "/" + fi.completeBaseName() + ".log";
-        }
+    };
+    takeViewText(logWidget);
+    if (isSyslog) {
+        path = CommonPaths::studioDocumentsDir() + "/system.log";
+    } else if (FileMeta *fm = mFileMetaRepo.fileMeta(logWidget)) {
+        QFileInfo fi(fm->location());
+        path = fi.path() + "/" + fi.completeBaseName() + ".log";
     }
+    QPointer<QWidget> widget(logWidget);
     const QString filePath = QFileDialog::getSaveFileName(this, "Export log...", path,
                                                           "Log files (*.log);;All files (" + allFilesFilter + ")");
     if (filePath.isEmpty()) return;
 
-    bool ok = true;
+    // the complete log is in the log file, if there is one: it is looked up now, as a run may have ended meanwhile.
+    // While GAMS is running, the file is a temporary one that is still written, then the text of the view is taken.
+    QString logFile;
+    if (widget && !isSyslog) {
+        takeViewText(widget);
+        PExLogNode *logNode = logNodeOf(widget);
+        if (logNode && !logNode->isWritingLogFile())
+            logFile = logNode->existingLogFile();
+    }
+    if (!logFile.isEmpty() && QFileInfo(logFile) == QFileInfo(filePath)) {
+        Application::showFileInFolder(filePath);    // exported to itself
+        return;
+    }
+    // the target is replaced only when the export succeeded
+    QSaveFile target(filePath);
+    bool ok;
     QString error;
     if (!logFile.isEmpty()) {
-        if (QFileInfo(logFile) != QFileInfo(filePath)) {   // exported to itself: nothing to do
-            QFile::remove(filePath);    // copy() doesn't overwrite
-            QFile source(logFile);
-            ok = source.copy(filePath);
-            error = source.errorString();
+        QFile source(logFile);
+        ok = source.open(QFile::ReadOnly) && target.open(QFile::WriteOnly);
+        while (ok && !source.atEnd()) {
+            const QByteArray data = source.read(1 << 20);
+            ok = !data.isEmpty() && target.write(data) == data.size();
         }
+        error = source.error() != QFile::NoError ? source.errorString() : target.errorString();
+        shortened = false;
     } else {
-        QFile file(filePath);
         const QByteArray data = text.toUtf8();
-        ok = file.open(QFile::WriteOnly | QFile::Text) && file.write(data) == data.size();
-        file.close();
-        ok = ok && file.error() == QFile::NoError;
-        error = file.errorString();
+        ok = target.open(QFile::WriteOnly | QFile::Text) && target.write(data) == data.size();
+        error = target.errorString();
     }
+    if (ok)
+        ok = target.commit();
+    else
+        target.cancelWriting();
+    if (!ok && error.isEmpty())
+        error = target.errorString();
     if (ok) {
         if (shortened)
             appendSystemLogWarning("The exported log " + QDir::toNativeSeparators(filePath) + " is shortened: the log view keeps "

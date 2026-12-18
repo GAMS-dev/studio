@@ -48,8 +48,10 @@ void TabWidget::setSystemLog(QWidget *systemLog)
 void TabWidget::updateSystemLogTab()
 {
     if (!mSystemLog || indexOf(mSystemLog) < 0) return;
-    // no need to mark new messages while the user can see them
-    mMsgCount = mSystemLog->isVisible() ? 0 : mMsgCount + 1;
+    // no need to mark new messages while the user can see them; a dock that is tabbed behind another one is
+    // still visible for Qt, but it isn't on the screen
+    const bool seen = mSystemLog->isVisible() && !mSystemLog->visibleRegion().isEmpty();
+    mMsgCount = seen ? 0 : mMsgCount + 1;
     updateSystemLogText();
 }
 

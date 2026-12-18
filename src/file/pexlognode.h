@@ -41,6 +41,7 @@ public:
     void logDone();
     QString logFile() const;
     QString existingLogFile() const;
+    bool isWritingLogFile() const { return mLogFile; }  // the log file is a temporary one that is still written
 
     PExFileNode *lstNode() const;
     const PExRootNode *root() const override;
