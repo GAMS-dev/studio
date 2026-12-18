@@ -298,9 +298,8 @@ void ProjectContextMenu::initialize(const QList<PExAbstractNode *> &selected, PE
 
     mActions[actGdxReset]->setVisible(hasGdx);
 
-    bool isRefFile = single && fileNode && fileNode->file()->kind() == FileKind::Ref;
-    mActions[actRefCsv]->setEnabled(isRefFile);
-    mActions[actRefCsv]->setVisible(isRefFile);
+    mActions[actRefCsv]->setEnabled(isRefFile && single);
+    mActions[actRefCsv]->setVisible(isRefFile && single);
     mActions[actGdxReset]->setText(QString(hasOpenGdx ? "Close and " : "") + "&Reset GDX State");
 
     mActions[actOpen]->setEnabled(isOpenable);
