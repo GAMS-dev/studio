@@ -42,6 +42,9 @@
 #include <QToolButton>
 #include <QToolTip>
 #include <QScreen>
+#include <QStyleOptionButton>
+#include <QStyleOptionComboBox>
+#include <QStylePainter>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <limits>
@@ -61,6 +64,151 @@ QList<ChartDialog*> &charts()
     static QList<ChartDialog*> res;
     return res;
 }
+
+/// A check box whose text is shortened with "..." when it is narrower than the text.
+class ElidingCheckBox : public QCheckBox
+{
+public:
+    ElidingCheckBox(const QString &text, QWidget *parent)
+        : QCheckBox(text, parent)
+    {
+        // Minimum would never get it narrower than its text
+        setSizePolicy(QSizePolicy::Preferred, sizePolicy().verticalPolicy());
+    }
+    QSize minimumSizeHint() const override
+    {
+        QStyleOptionButton opt;
+        initStyleOption(&opt);
+        opt.text = shortText();
+        return style()->sizeFromContents(QStyle::CT_CheckBox, &opt, opt.fontMetrics.size(0, opt.text), this);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter painter(this);
+        QStyleOptionButton opt;
+        initStyleOption(&opt);
+        const QRect textRect = style()->subElementRect(QStyle::SE_CheckBoxContents, &opt, this);
+        opt.text = fontMetrics().elidedText(text(), Qt::ElideRight, textRect.width());
+        painter.drawControl(QStyle::CE_CheckBox, opt);
+    }
+
+private:
+    QString shortText() const { return text().left(1) + QChar(0x2026); }
+};
+
+/// A push button whose text is shortened with "..." when it is narrower than the text. It asks for the width of its
+/// widest text, so changing the text doesn't change its width.
+class ElidingButton : public QPushButton
+{
+public:
+    ElidingButton(const QString &text, const QStringList &texts, QWidget *parent)
+        : QPushButton(text, parent)
+        , mTexts(texts)
+    {
+        // Minimum would never get it narrower than its text
+        setSizePolicy(QSizePolicy::Preferred, sizePolicy().verticalPolicy());
+    }
+    QSize sizeHint() const override
+    {
+        QSize res = QPushButton::sizeHint();
+        for (const QString &text : mTexts)
+            res.setWidth(qMax(res.width(), hintFor(text).width()));
+        return res;
+    }
+    QSize minimumSizeHint() const override
+    {
+        // without the minimum width of the style for buttons with text
+        const QString shortText = text().left(1) + QChar(0x2026);
+        return QSize(fontMetrics().horizontalAdvance(shortText) + 2 * fontMetrics().height(), hintFor(shortText).height());
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter painter(this);
+        QStyleOptionButton opt;
+        initStyleOption(&opt);
+        // the margins of the style, the minimum width leaves room for them
+        opt.text = fontMetrics().elidedText(text(), Qt::ElideRight, width() - fontMetrics().height());
+        painter.drawControl(QStyle::CE_PushButton, opt);
+    }
+
+private:
+    QSize hintFor(const QString &text) const
+    {
+        QStyleOptionButton opt;
+        initStyleOption(&opt);
+        opt.text = text;
+        return style()->sizeFromContents(QStyle::CT_PushButton, &opt, opt.fontMetrics.size(Qt::TextShowMnemonic, text), this);
+    }
+    QStringList mTexts;
+};
+
+/// A combo box whose text is shortened with "..." when it is narrower than the text.
+class ElidingComboBox : public QComboBox
+{
+public:
+    ElidingComboBox(QWidget *parent)
+        : QComboBox(parent)
+    {
+        setMinimumWidth(fontMetrics().horizontalAdvance("Spl" + QString(QChar(0x2026))) + 2 * fontMetrics().height());
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter painter(this);
+        QStyleOptionComboBox opt;
+        initStyleOption(&opt);
+        painter.drawComplexControl(QStyle::CC_ComboBox, opt);
+        const QRect textRect = style()->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, this);
+        opt.currentText = fontMetrics().elidedText(opt.currentText, Qt::ElideRight, textRect.width() - 4);
+        painter.drawControl(QStyle::CE_ComboBoxLabel, opt);
+    }
+};
+
+/// The row of controls above the chart. The controls get squeezed when it gets narrower, and if they reach their
+/// minimum, they are cut off at the right:
+/// the controls would make a docked chart so wide that the main window can't fit it next to the editors.
+class ControlBar : public QWidget
+{
+public:
+    ControlBar(QLayout *controls, QWidget *parent)
+        : QWidget(parent)
+        , mRow(new QWidget(this))
+    {
+        mRow->setLayout(controls);
+        mRow->installEventFilter(this);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+    QSize sizeHint() const override { return mRow->sizeHint(); }
+    QSize minimumSizeHint() const override { return QSize(0, mRow->minimumSizeHint().height()); }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        placeRow();
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        // the controls changed, e.g. a hidden one is shown
+        if (watched == mRow && event->type() == QEvent::LayoutRequest) {
+            updateGeometry();
+            placeRow();
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
+private:
+    void placeRow()
+    {
+        mRow->setGeometry(0, 0, qMax(width(), mRow->minimumSizeHint().width()), height());
+    }
+    QWidget *mRow;
+};
 
 QString styleToolTip(ChartWidget::Style style)
 {
@@ -124,10 +272,10 @@ ChartDialog::ChartDialog(const QString &key, QTableView *tableView, int symbolDi
     , mKey(key)
     , mTableView(tableView)
     , mChart(new ChartWidget(this))
-    , mStyle(new QComboBox(this))
-    , mSwap(new QCheckBox("Rows <> Columns", this))
-    , mHorizontal(new QCheckBox("Horizontal", this))
-    , mCurve(new QComboBox(this))
+    , mStyle(new ElidingComboBox(this))
+    , mSwap(new ElidingCheckBox("Rows <> Columns", this))
+    , mHorizontal(new ElidingCheckBox("Horizontal", this))
+    , mCurve(new ElidingComboBox(this))
 {
     // the owning GdxSymbolView deletes it, closing only hides it; it must not keep Studio alive on its own
     // the object name is required to save the state of the main window. It is the same in the next session, so the
@@ -180,10 +328,9 @@ ChartDialog::ChartDialog(const QString &key, QTableView *tableView, int symbolDi
                        "so minima and maxima are exactly at the data points</body>");
     mCurve->setEnabled(ChartWidget::hasCurve(initial));
 
-    mCopyButton = new QPushButton("Copy Image", this);
+    mCopyButton = new ElidingButton("Copy Image", {"Copying...", "Copied", "Copy failed"}, this);
     mCopyButton->setToolTip("Copy the chart as image to the clipboard");
     mCopyButton->setAutoDefault(false);
-    mCopyButton->setMinimumWidth(mCopyButton->fontMetrics().horizontalAdvance("Copy failed") + 24);
     mCopyFeedback.setSingleShot(true);
     mCopyFeedback.setInterval(1500);
     connect(&mCopyFeedback, &QTimer::timeout, this, [this]() { mCopyButton->setText("Copy Image"); });
@@ -215,7 +362,7 @@ ChartDialog::ChartDialog(const QString &key, QTableView *tableView, int symbolDi
     setWidget(content);
     auto *layout = new QVBoxLayout(content);
     layout->setContentsMargins(6, 4, 2, 2);
-    layout->addLayout(controls);
+    layout->addWidget(new ControlBar(controls, content));
     layout->addWidget(mChart, 1);
     updateHint();
 
