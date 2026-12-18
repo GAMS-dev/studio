@@ -25,6 +25,7 @@
 class QLabel;
 class QToolButton;
 class QSizeGrip;
+class QShortcut;
 
 namespace gams {
 namespace studio {
@@ -56,6 +57,9 @@ public:
     // a floating dock widget can cover its screen, the title bar stays visible to leave it again
     bool isFullScreenView() const { return mFullScreen; }
     void setFullScreenView(bool fullScreen);
+    // a press on the free area of the widget moves the floating dock widget, like one on the title bar; labels are
+    // part of the free area, controls keep the press
+    void addMoveArea(QWidget *area);
 
 protected:
     bool event(QEvent *event) override;
@@ -78,6 +82,7 @@ private:
     QToolButton *mFullScreenButton = nullptr;
     QToolButton *mClose = nullptr;
     QSizeGrip *mSizeGrip = nullptr;
+    QShortcut *mLeaveFullScreen = nullptr;
     Qt::DockWidgetAreas mDockAreas = Qt::AllDockWidgetAreas;   // the allowed areas while dragging is restricted
     bool mDragging = false;
     QRect mFloatRect;

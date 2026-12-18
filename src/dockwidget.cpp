@@ -29,9 +29,11 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
+#include <QShortcut>
 #include <QSizeGrip>
 #include <QTimer>
 #include <QToolButton>
+#include <QWindow>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -44,6 +46,59 @@ namespace studio {
 
 /// The title bar of a dock widget: paints a grip in its middle, as long as the title leaves room for it.
 /// Mouse events not handled here go to the QDockWidget, which moves, docks, and undocks it.
+/// Moves a floating dock widget by the free area of a widget, see DockWidget::addMoveArea()
+class MoveAreaFilter : public QObject
+{
+public:
+    MoveAreaFilter(DockWidget *dock, QWidget *area) : QObject(area), mDock(dock), mArea(area) {}
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched != mArea)
+            return false;
+        switch (event->type()) {
+        case QEvent::MouseButtonPress: {
+            auto *me = static_cast<QMouseEvent*>(event);
+            if (me->button() != Qt::LeftButton || !mDock->isFloating() || mDock->isFullScreenView())
+                break;
+            // a press on a control that doesn't take it, e.g. a disabled one, doesn't move the window
+            QWidget *child = mArea->childAt(me->position().toPoint());
+            if (child && !qobject_cast<QLabel*>(child))
+                break;
+            // the window system moves it, that's the only way under Wayland. Otherwise it's moved here.
+            QWindow *window = mDock->windowHandle();
+            if (window && window->startSystemMove())
+                return true;
+            mOffset = me->globalPosition().toPoint() - mDock->pos();
+            mMoving = true;
+            return true;
+        }
+        case QEvent::MouseMove:
+            if (mMoving) {
+                mDock->move(static_cast<QMouseEvent*>(event)->globalPosition().toPoint() - mOffset);
+                return true;
+            }
+            break;
+        case QEvent::MouseButtonRelease:
+            if (mMoving) {
+                mMoving = false;
+                return true;
+            }
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    DockWidget *mDock;
+    QWidget *mArea;
+    QPoint mOffset;
+    bool mMoving = false;
+};
+
 class DockTitleBar : public QWidget
 {
 public:
@@ -119,6 +174,12 @@ void DockWidget::init()
     mTitleBar->setButtons({mOnTop, mFullScreenButton, mUndock, mClose});
     setTitleBarWidget(mTitleBar);
 
+    // Esc leaves the full screen view, also when the title bar with its button can't be reached
+    mLeaveFullScreen = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    mLeaveFullScreen->setContext(Qt::WindowShortcut);
+    mLeaveFullScreen->setEnabled(false);
+    connect(mLeaveFullScreen, &QShortcut::activated, this, [this]() { setFullScreenView(false); });
+
     // the frame of a floating dock widget is too thin to grab: a size grip in the corner
     mSizeGrip = new QSizeGrip(this);
 
@@ -170,8 +231,9 @@ void DockWidget::updateTitleBar()
     mOnTop->setVisible(floating);
     mFullScreenButton->setVisible(floating);
     mFullScreenButton->setIcon(Theme::icon(mFullScreen ? ":/%1/fullscreen-exit" : ":/%1/fullscreen"));
-    mFullScreenButton->setToolTip(mFullScreen ? "Restore the previous size of this window" : "Show this window on the whole screen");
+    mFullScreenButton->setToolTip(mFullScreen ? "Restore the previous size of this window (Esc)" : "Show this window on the whole screen");
     mSizeGrip->setEnabled(!mFullScreen);
+    mLeaveFullScreen->setEnabled(floating && mFullScreen);
     mUndock->setVisible(!floating && features().testFlag(DockWidgetFloatable));
     mClose->setVisible(features().testFlag(DockWidgetClosable));
     mSizeGrip->setVisible(floating);
@@ -210,13 +272,27 @@ void DockWidget::setFullScreenView(bool fullScreen)
         if (!scr) return;
         mNormalRect = geometry();
         mFullScreen = true;
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+        // the window has no frame, the menu bar of macOS or a panel of a Linux desktop would cover its title bar with
+        // the button to leave the full screen view, and the Dock or a bottom panel its bottom. (Under Wayland, Qt
+        // doesn't know the panels, then the available geometry is the whole screen.)
+        setGeometry(scr->availableGeometry());
+#else
         setGeometry(scr->geometry());
+#endif
+        // active, so Esc leaves it
+        activateWindow();
     } else {
         mFullScreen = false;
         if (mNormalRect.isValid())
             setGeometry(mNormalRect);
     }
     updateTitleBar();
+}
+
+void DockWidget::addMoveArea(QWidget *area)
+{
+    area->installEventFilter(new MoveAreaFilter(this, area));
 }
 
 void DockWidget::undock()

@@ -183,6 +183,7 @@ public:
         mRow->installEventFilter(this);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     }
+    QWidget *row() const { return mRow; }
     QSize sizeHint() const override { return mRow->sizeHint(); }
     QSize minimumSizeHint() const override { return QSize(0, mRow->minimumSizeHint().height()); }
 
@@ -362,7 +363,15 @@ ChartDialog::ChartDialog(const QString &key, QTableView *tableView, int symbolDi
     setWidget(content);
     auto *layout = new QVBoxLayout(content);
     layout->setContentsMargins(6, 4, 2, 2);
-    layout->addWidget(new ControlBar(controls, content));
+    auto *controlBar = new ControlBar(controls, content);
+    // less space above and below the controls than the style's default
+    QMargins margins = controls->contentsMargins();
+    margins.setTop(4);
+    margins.setBottom(4);
+    controls->setContentsMargins(margins);
+    layout->addWidget(controlBar);
+    // the title bar may be out of reach, e.g. behind a panel: the free area of the controls moves the window, too
+    addMoveArea(controlBar->row());
     layout->addWidget(mChart, 1);
     updateHint();
 

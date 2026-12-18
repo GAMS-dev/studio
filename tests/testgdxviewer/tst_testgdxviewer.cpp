@@ -20,6 +20,7 @@
 #include <QTest>
 #include <QTimer>
 #include <QMainWindow>
+#include <QTextEdit>
 #include <QTableView>
 #include <QLabel>
 #include <QMenu>
@@ -29,6 +30,7 @@
 
 // add necessary includes here
 #include <settings.h>
+#include <dockwidget.h>
 #include <gdxviewer/gdxviewer.h>
 #include <gdxviewer/gdxsymbol.h>
 #include <gdxviewer/gdxsymboltablemodel.h>
@@ -58,6 +60,7 @@ private slots:
     void test_releaseWithCharts();
     void test_releaseWithChartMenu();
     void test_restoreCharts();
+    void test_dockFullScreenEsc();
 
 private:
     void createGdxFile(QString model);
@@ -304,6 +307,31 @@ void TestGdxViewer::test_export()
     exportModel = nullptr;
     delete gdxViewer;
     gdxViewer = nullptr;
+}
+
+void TestGdxViewer::test_dockFullScreenEsc()
+{
+    // Esc leaves the full screen view of a floating dock widget, as the title bar may not be reachable
+    QMainWindow main;
+    main.setCentralWidget(new QTextEdit);
+    main.resize(800, 600);
+    DockWidget *dock = new DockWidget("dock", &main);
+    dock->setObjectName("dock");
+    dock->setWidget(new QTextEdit);
+    main.addDockWidget(Qt::RightDockWidgetArea, dock);
+    main.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&main));
+    dock->setFloating(true);
+    dock->setGeometry(200, 200, 400, 300);
+    QTest::qWait(200);
+    const QRect normal = dock->geometry();
+    dock->setFullScreenView(true);
+    QTest::qWait(200);
+    QVERIFY(dock->isFullScreenView());
+    QTest::keyClick(dock, Qt::Key_Escape);
+    QTest::qWait(200);
+    QVERIFY(!dock->isFullScreenView());
+    QCOMPARE(dock->geometry(), normal);
 }
 
 QTEST_MAIN(TestGdxViewer)
