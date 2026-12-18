@@ -1161,6 +1161,7 @@ void MainWindow::exportLog(QWidget *logWidget)
     QString path;
     QString text;
     bool shortened = false;
+    int runs = 0;
     // the text of the log view is taken before the dialog is opened: the log may be closed meanwhile
     auto takeViewText = [&](QWidget *widget) {
         if (isSyslog) {
@@ -1168,6 +1169,7 @@ void MainWindow::exportLog(QWidget *logWidget)
         } else if (TextView *view = ViewHelper::toTextView(widget)) {
             text = view->memoryText();
             shortened = view->isMemoryTextShortened();
+            runs = view->memoryRunCount();
         }
     };
     takeViewText(logWidget);
@@ -1182,13 +1184,14 @@ void MainWindow::exportLog(QWidget *logWidget)
                                                           "Log files (*.log);;All files (" + allFilesFilter + ")");
     if (filePath.isEmpty()) return;
 
-    // the complete log is in the log file, if there is one: it is looked up now, as a run may have ended meanwhile.
-    // While GAMS is running, the file is a temporary one that is still written, then the text of the view is taken.
+    // What the log view shows is exported. If the view has dropped lines of a long log, or GAMS wrote the log only to
+    // the file, the log file is taken instead: it is looked up now, as a run may have ended meanwhile. It holds only the
+    // latest run, so it is taken only if the view has a single run, and not while GAMS is still writing it.
     QString logFile;
     if (widget && !isSyslog) {
         takeViewText(widget);
         PExLogNode *logNode = logNodeOf(widget);
-        if (logNode && !logNode->isWritingLogFile())
+        if (logNode && !logNode->isWritingLogFile() && runs <= 1 && (shortened || text.trimmed().isEmpty()))
             logFile = logNode->existingLogFile();
     }
     if (!logFile.isEmpty() && QFileInfo(logFile) == QFileInfo(filePath)) {

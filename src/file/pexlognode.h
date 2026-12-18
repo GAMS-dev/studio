@@ -101,7 +101,7 @@ private:
     int mRepaintCount = -1;
     int mErrorCount = 0;
     int mLogOption = 3;
-    bool mLogToFile = true;
+    bool mLogToFile = false;    // set by prepareRun(): a log file of an earlier session doesn't belong to this log
 
     LogParser::MarksBlockState *mbState;
 };

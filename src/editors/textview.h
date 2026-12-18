@@ -88,6 +88,7 @@ public:
     void print(QPagedPaintDevice *printer);
     QString memoryText() const;
     bool isMemoryTextShortened() const;   // lines of a long log were dropped from the memory
+    int memoryRunCount() const;           // the runs in the log
     void scrollSynchronize(int dx, int dy);
 
 signals:

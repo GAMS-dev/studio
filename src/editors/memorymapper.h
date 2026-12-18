@@ -107,6 +107,7 @@ public:
     qint64 size() const override;
     QString text() const;
     bool isShortened() const { return mShortened; }    // lines of the log were dropped to limit the memory
+    int runCount() const { return int(mUnits.count()); }
     void startRun() override;
     void endRun() override;
     int firstErrorLine();

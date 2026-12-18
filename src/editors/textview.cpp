@@ -160,6 +160,11 @@ QString TextView::memoryText() const
     return static_cast<MemoryMapper*>(mMapper)->text();
 }
 
+int TextView::memoryRunCount() const
+{
+    return mMapper->kind() == AbstractTextMapper::memoryMapper ? static_cast<MemoryMapper*>(mMapper)->runCount() : 0;
+}
+
 bool TextView::isMemoryTextShortened() const
 {
     return mMapper->kind() == AbstractTextMapper::memoryMapper && static_cast<MemoryMapper*>(mMapper)->isShortened();
