@@ -3,6 +3,10 @@ Version 1.26.2  *
 - Upgrade to Qt 6.12.1
 - Avoid false crash reports when exiting Studio indirectly, e.g. logout while Studio is still open.
 - The Process Log now shows the NEOS server's error details when a NEOS job fails.
+- Touchpad zooming on macOS is now less sensitive.
+- The help view can now be zoomed with `Ctrl+wheel` (`Cmd+scroll` on macOS).
+- GDX Viewer columns now return to their original width after zooming in and out.
+- Tables on macOS now use a smaller font.
 
 Version 1.26.1
 ==================
