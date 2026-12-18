@@ -5,6 +5,8 @@ Version 2.0.0  *
   - Turn it on in Settings. The Process Log has its own option.
   - Toggle it per editor from the Edit menu or the context menu.
   - Wrapped rows are marked in the left margin.
+- Search now finds text in option, GAMS Connect (YAML) and reference files when the include filter contains their extension (e.g. *.opt). Replace never changes reference files.
+- Reference files can now be opened as text from the Project Explorer.
 
 Version 1.26.2
 ==================
