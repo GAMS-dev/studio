@@ -1099,7 +1099,7 @@ void MainWindow::moveEvent(QMoveEvent *event)
     QScreen *screen = window()->screen();
     QSize scrDiff = screen->availableSize() - frameSize();
     if (!isMaximized() && !isFullScreen() && (scrDiff.width()>0 || scrDiff.height()>0) && screen->size() != size()) {
-        Settings::settings()->setPoint(skWinPos, pos());
+        Settings::settings()->setPoint(skWinPos, geometry().topLeft());
     }
     if (mNavigatorDialog)
         mNavigatorDialog->updatePosition();
@@ -3371,7 +3371,8 @@ void MainWindow::updateAndSaveSettings()
 
     if (!isMaximized() && !isFullScreen()) {
         settings->setSize(skWinSize, size());
-        settings->setPoint(skWinPos, frameGeometry().topLeft());
+        // without the frame, as restoreFromSettings() applies it
+        settings->setPoint(skWinPos, geometry().topLeft());
     }
     // closed before the main window has been shown: the stored state is kept
     settings->setByteArray(skWinState, mWindowStatePending ? mPendingWindowState : saveState());
@@ -3474,15 +3475,17 @@ void MainWindow::restoreFromSettings()
 {
     Settings *settings = Settings::settings();
 
-    // main window
-    move(settings->toPoint(skWinPos));
+    // main window, the place without the frame, like it is stored
+    setGeometry(QRect(settings->toPoint(skWinPos), geometry().size()));
     mWindowSize = settings->toSize(skWinSize);
     QTimer::singleShot(0, this, &MainWindow::ensureSizeAndInScreen);
 
     mMaximizedBeforeFullScreen = settings->toBool(skWinMaximized);
-    if (settings->toBool(skWinFullScreen)) {
-        setWindowState(windowState() | Qt::WindowFullScreen);
-    } else if (mMaximizedBeforeFullScreen) {
+    // the full screen state is set when the window is shown, see showEvent(): set before, the window would be created
+    // covering the screen, and leaving the full screen state would go back to that with the frame outside of the screen
+    mFullScreenPending = settings->toBool(skWinFullScreen);
+    if (mMaximizedBeforeFullScreen) {
+        ensureSizeAndInScreen();
         setWindowState(windowState() | Qt::WindowMaximized);
     }
     ui->actionFull_Screen->setChecked(settings->toBool(skWinFullScreen));
@@ -4877,6 +4880,10 @@ void MainWindow::applyWindowState()
 void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
+    if (mFullScreenPending) {
+        mFullScreenPending = false;
+        setWindowState(windowState() | Qt::WindowFullScreen);
+    }
     if (mWindowStatePending && !mWindowStateTimer.isValid()) {
         mWindowStateTimer.start();
         applyWindowState();

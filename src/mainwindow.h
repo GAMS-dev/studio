@@ -629,6 +629,7 @@ private:
     // the stored state of the docks and toolbars, applied when the main window has been shown
     QByteArray mPendingWindowState;
     bool mWindowStatePending = false;
+    bool mFullScreenPending = false;
     QElapsedTimer mWindowStateTimer;    // started when the main window is shown first
     bool mIgnoreSslErrors = false;
     bool mNeosNoDialog = false;
