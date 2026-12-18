@@ -248,7 +248,26 @@ ChartDialog::~ChartDialog()
 bool ChartDialog::isOpen() const
 {
     // unchecked when closed (hidden), checked while shown, also as hidden tab
-    return !isHidden();
+    return !isHidden() || mDistractionFree;
+}
+
+void ChartDialog::hideForDistractionFree(bool hide)
+{
+    // a copy: hiding and showing may change the list
+    const QList<ChartDialog*> all = charts();
+    if (hide) {
+        // first the tabs in front: hiding one brings another to the front
+        for (ChartDialog *chart : all)
+            chart->mWasCurrentTab = !chart->isHidden() && chart->isCurrentTab();
+        for (ChartDialog *chart : all) {
+            if (chart->isHidden()) continue;
+            chart->mDistractionFree = true;     // before hiding: it stays open
+            chart->hide();
+        }
+    } else {
+        for (ChartDialog *chart : all)
+            if (chart->mDistractionFree) chart->showRestored(chart->mWasCurrentTab);
+    }
 }
 
 ChartDialog *ChartDialog::find(const QString &key)
@@ -452,7 +471,7 @@ QVariantMap ChartDialog::saveState() const
     map.insert("open", isOpen());
     map.insert("floating", isFloating());
     map.insert("onTop", isStayOnTop());
-    map.insert("current", isCurrentTab());
+    map.insert("current", mDistractionFree ? mWasCurrentTab : isCurrentTab());
     const QMainWindow *main = qobject_cast<QMainWindow*>(parentWidget());
     const Qt::DockWidgetArea area = main && !isFloating() ? main->dockWidgetArea(const_cast<ChartDialog*>(this))
                                                           : Qt::NoDockWidgetArea;
@@ -725,6 +744,7 @@ void ChartDialog::scheduleRefresh()
 
 void ChartDialog::showEvent(QShowEvent *event)
 {
+    mDistractionFree = false;   // also when shown in the distraction free mode
     DockWidget::showEvent(event);
     rememberPlace();
     refresh();  // changes while hidden were not tracked

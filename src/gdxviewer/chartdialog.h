@@ -74,6 +74,9 @@ public:
     ~ChartDialog() override;
 
     bool isOpen() const;                // shown, also as a hidden tab of the dock area; closing only hides it
+    // the distraction free mode hides the open charts, they stay open and are shown again when it is left
+    static void hideForDistractionFree(bool hide);
+    bool isHiddenForDistractionFree() const { return mDistractionFree; }
     static ChartDialog *find(const QString &key);
     static int openCount();
     static bool limitReached();         // the maximal number of open charts (see the settings) is reached
@@ -140,6 +143,8 @@ private:
     Qt::DockWidgetArea mArea = Qt::RightDockWidgetArea;     // the recent place when docked
     QSize mDockSize;
     SettingsKey mTypeKey;
+    bool mDistractionFree = false;      // hidden by the distraction free mode, but open
+    bool mWasCurrentTab = false;        // when it was hidden by the distraction free mode
 };
 
 } // namespace gdxviewer

@@ -7562,11 +7562,13 @@ void MainWindow::on_actionDistraction_Free_Mode_toggled(bool checked)
         mGamsParameterEditor->setEditorExtended(false);
         ui->dockProcessLog->setVisible(false);
         ui->dockHelpView->setVisible(false);
+        gdxviewer::ChartDialog::hideForDistractionFree(true);
     } else { // restore
         ui->dockProjectView->setVisible(mWidgetStates[0]);
         mGamsParameterEditor->setEditorExtended(mWidgetStates[1]);
         ui->dockProcessLog->setVisible(mWidgetStates[2]);
         ui->dockHelpView->setVisible(mWidgetStates[3]);
+        gdxviewer::ChartDialog::hideForDistractionFree(false);
     }
 }
 

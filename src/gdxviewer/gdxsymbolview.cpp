@@ -835,7 +835,10 @@ void GdxSymbolView::updateChartButton()
     const bool limited = !open && ChartDialog::limitReached();
     ui->pbChart->setEnabled(open || (enabled && !limited));
     ui->pbChart->setChecked(open);
-    if (open)
+    if (open && mChartDialog->isHiddenForDistractionFree())
+        ui->pbChart->setToolTip("Shows the chart of this symbol, hidden in the distraction free mode, "
+                                "right-click to change the chart type");
+    else if (open)
         ui->pbChart->setToolTip("Closes the chart of this symbol, right-click to change the chart type");
     else if (!numeric)
         ui->pbChart->setToolTip("Chart: only available for parameters, variables and equations");
@@ -892,8 +895,8 @@ void GdxSymbolView::showChartMenu(const QPoint &pos)
 
 void GdxSymbolView::toggleChart(bool checked)
 {
-    if (checked)
-        showChart(true);
+    if (checked || (mChartDialog && mChartDialog->isHiddenForDistractionFree()))
+        showChart(true);    // a chart hidden in the distraction free mode is shown
     else if (mChartDialog)
         mChartDialog->close();
     updateChartButton();    // the chart may not have been opened
