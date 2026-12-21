@@ -112,7 +112,7 @@
        </widget>
       </item>
       <item>
-       <widget class="QCheckBox" name="caseSenstivity">
+       <widget class="QCheckBox" name="caseSensitivity">
         <property name="text">
          <string>Case Sensitivity</string>
         </property>
@@ -178,10 +178,10 @@
   </action>
   <action name="actionOrganizeBookmark">
    <property name="text">
-    <string>Organzie Bookmarks</string>
+    <string>Organize Bookmarks</string>
    </property>
    <property name="toolTip">
-    <string>Organzie Bookmarks</string>
+    <string>Organize Bookmarks</string>
    </property>
   </action>
   <action name="actionOnlineHelp">

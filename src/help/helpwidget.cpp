@@ -139,7 +139,7 @@ HelpWidget::HelpWidget(QWidget *parent)
     connect(ui->searchLineEdit, &QLineEdit::textChanged, this, &HelpWidget::searchText);
     connect(ui->backButton, &QToolButton::clicked, this, &HelpWidget::on_backButtonTriggered);
     connect(ui->forwardButton, &QToolButton::clicked, this, &HelpWidget::on_forwardButtonTriggered);
-    connect(ui->caseSenstivity, &QCheckBox::clicked, this, &HelpWidget::on_caseSensitivityToggled);
+    connect(ui->caseSensitivity, &QCheckBox::clicked, this, &HelpWidget::on_caseSensitivityToggled);
     connect(ui->closeButton, &QToolButton::clicked, this, &HelpWidget::on_closeButtonTriggered);
     ui->backButton->setIcon(Theme::icon(":/%1/backward"));
     ui->forwardButton->setIcon(Theme::icon(":/%1/forward"));
@@ -198,7 +198,7 @@ void HelpWidget::clearStatusBar()
     mStatusBarLabel.clear();
     mStatusBarLabel.hide();
     ui->searchLineEdit->clear();
-    findText("", Forward, ui->caseSenstivity->isChecked());
+    findText("", Forward, ui->caseSensitivity->isChecked());
 }
 
 void HelpWidget::on_urlOpened(const QUrl &location)
@@ -598,12 +598,12 @@ void HelpWidget::on_searchHelp()
 
 void HelpWidget::on_backButtonTriggered()
 {
-    findText(ui->searchLineEdit->text(), Backward, ui->caseSenstivity->isChecked());
+    findText(ui->searchLineEdit->text(), Backward, ui->caseSensitivity->isChecked());
 }
 
 void HelpWidget::on_forwardButtonTriggered()
 {
-    findText(ui->searchLineEdit->text(), Forward, ui->caseSenstivity->isChecked());
+    findText(ui->searchLineEdit->text(), Forward, ui->caseSensitivity->isChecked());
 }
 
 void HelpWidget::on_closeButtonTriggered()
@@ -619,7 +619,7 @@ void HelpWidget::on_caseSensitivityToggled(bool checked)
 
 void HelpWidget::searchText(const QString &text)
 {
-    findText(text, Forward, ui->caseSenstivity->isChecked());
+    findText(text, Forward, ui->caseSensitivity->isChecked());
 }
 
 void HelpWidget::copySelection()
