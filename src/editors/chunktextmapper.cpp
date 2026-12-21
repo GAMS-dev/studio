@@ -673,9 +673,11 @@ void ChunkTextMapper::setPosToAbsEnd(QTextCursor::MoveMode mode)
 {
     if (!chunkCount()) return;
     Chunk *chunk = getChunk(chunkCount()-1, false);
-    int lastLine = chunk->lineCount()-1;
-    int charNr = lastLine > 0 ? chunk->lineBytes.at(lastLine) - chunk->lineBytes.at(lastLine-1) - 1 : 0;
-    setPosAbsolute(chunk, lastLine-1, charNr, mode);
+    if (!chunk || !chunk->lineCount()) return;
+    // the end of the line before the last one, the start of the chunk if it has only one line (e.g. when a run starts)
+    int line = chunk->lineCount()-2;
+    int charNr = line >= 0 ? chunk->lineBytes.at(line+1) - chunk->lineBytes.at(line) - 1 : 0;
+    setPosAbsolute(chunk, qMax(0, line), charNr, mode);
 }
 
 void ChunkTextMapper::jumpToPrevParagraph(QTextCursor::MoveMode mode)
