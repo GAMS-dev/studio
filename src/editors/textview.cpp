@@ -530,10 +530,9 @@ void TextView::scrollVPixels(qreal dy)
             bar->setValue(bar->sliderPosition());
         } else topLineMoved();
         if (mStayAtTail) {
-            if (delta > 0) *mStayAtTail = false;
-            else {
-                if (!*mStayAtTail) *mStayAtTail = mMapper->atTail();
-            }
+            // scrolling up leaves the end, scrolling down to the end follows the log again
+            if (delta < 0) *mStayAtTail = false;
+            else if (!*mStayAtTail) *mStayAtTail = mMapper->atTail();
         }
     }
     mSubLineTop = mMapper->visibleTopLine();
@@ -587,6 +586,26 @@ void TextView::scrollVPixelsWrapped(qreal dy)
     if (mSubLineTop != mMapper->visibleTopLine()) mSubLine = 0.0; // scrolled otherwise, e.g. by keys or scrollbar
     const int topBefore = qAbs(mMapper->visibleTopLine());
     mSubLine += dy;
+    while (mSubLine < 0.0) {
+        // Each line has at least one row: moving up this many lines covers the distance with a single rebuild of the
+        // document. If wrapped lines overshoot, the loop below moves down again.
+        const int lines = qMax(1, qCeil(-mSubLine / qMax(qreal(1.0), mEdit->lineHeight())));
+        const int before = qAbs(mMapper->visibleTopLine());
+        moveTopLines(-lines);
+        const int moved = before - qAbs(mMapper->visibleTopLine());
+        if (moved <= 0) {
+            mSubLine = 0.0;
+            break;
+        }
+        topLineMoved();
+        const QList<qreal> heights = docLineHeights();
+        for (int i = 0; i < moved; ++i)
+            mSubLine += heights.value(i, mEdit->lineHeight());
+        if (moved < lines && mSubLine < 0.0) {
+            mSubLine = 0.0; // reached the start
+            break;
+        }
+    }
     while (mSubLine > 0.0) {
         const QList<qreal> heights = docLineHeights();
         int lines = 0;
@@ -602,16 +621,6 @@ void TextView::scrollVPixelsWrapped(qreal dy)
             mSubLine -= heights.at(i);
         topLineMoved();
         if (moved < lines) break; // reached the last top line
-    }
-    while (mSubLine < 0.0) {
-        const int before = qAbs(mMapper->visibleTopLine());
-        moveTopLines(-1);
-        if (qAbs(mMapper->visibleTopLine()) == before) {
-            mSubLine = 0.0;
-            break;
-        }
-        topLineMoved();
-        mSubLine += docLineHeights().value(0, mEdit->lineHeight());
     }
     mSubLine = qBound(0.0, mSubLine, maxTopShift());
 
