@@ -9,13 +9,13 @@ Version 2.0.0  *
 - Reference files can now be opened as text from the Project Explorer.
 - The categories in the Reference File Viewer can now be collapsed into a drop-down list.
 - Reference file (.ref) can now be exported to CSV from the Project Explorer context menu.
+- Added charts to the GDX Viewer: the `Chart` button shows the visible content of the table view of a parameter, variable, or equation in a separate window.
+  - Styles: line, area, bar, stacked bar, pie, and 3D net, filled net, or surface.
+  - Lines can be straight, smooth, or smooth without overshooting the minima and maxima.
 
 Version 1.26.2
 ==================
 - Upgrade to Qt 6.12.1
-- Added charts to the GDX Viewer: the `Chart` button shows the visible content of the table view of a parameter, variable, or equation in a separate window.
-  - Styles: line, area, bar, stacked bar, pie, and 3D net, filled net, or surface.
-  - Lines can be straight, smooth, or smooth without overshooting the minima and maxima.
 
 Version 1.26.1
 ==================
