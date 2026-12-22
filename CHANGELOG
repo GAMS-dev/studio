@@ -7,6 +7,8 @@ Version 2.0.0  *
   - Wrapped rows are marked in the left margin.
 - Search now finds text in option, GAMS Connect (YAML) and reference files when the include filter contains their extension (e.g. *.opt). Replace never changes reference files.
 - Reference files can now be opened as text from the Project Explorer.
+- The categories in the Reference File Viewer can now be collapsed into a drop-down list.
+- Reference file (.ref) can now be exported to CSV from the Project Explorer context menu.
 
 Version 1.26.2
 ==================
