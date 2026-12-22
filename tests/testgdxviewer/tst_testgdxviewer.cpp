@@ -188,6 +188,11 @@ void TestGdxViewer::test_chartHints()
     chart.setFloating(true);
     chart.show();
     QVERIFY(QTest::qWaitForWindowExposed(&chart));
+    // the hints close when the window is deactivated: a late activation by the window manager would close them
+    // (qWaitForWindowActive accepts a tool window as soon as its parent is active)
+    chart.activateWindow();
+    if (!QTest::qWaitFor([&chart]() { return QApplication::activeWindow() == &chart; }))
+        QSKIP("The window manager doesn't activate the window");
     QToolButton *button = nullptr;
     const auto buttons = chart.findChildren<QToolButton*>();
     for (QToolButton *b : buttons)
@@ -326,12 +331,15 @@ void TestGdxViewer::test_dockFullScreenEsc()
     QTest::qWait(200);
     const QRect normal = dock->geometry();
     dock->setFullScreenView(true);
-    QTest::qWait(200);
     QVERIFY(dock->isFullScreenView());
+    // Esc is a shortcut of the window: it only works in the active window, which the window manager may activate late
+    // (qWaitForWindowActive accepts a tool window as soon as its parent is active)
+    if (!QTest::qWaitFor([dock]() { return QApplication::activeWindow() == dock; }))
+        QSKIP("The window manager doesn't activate the window");
     QTest::keyClick(dock, Qt::Key_Escape);
-    QTest::qWait(200);
     QVERIFY(!dock->isFullScreenView());
-    QCOMPARE(dock->geometry(), normal);
+    // the window manager may apply the geometry later
+    QTRY_COMPARE(dock->geometry(), normal);
 }
 
 QTEST_MAIN(TestGdxViewer)

@@ -1955,7 +1955,7 @@ QString ChartPainter::elideLabel(const QFontMetrics &fm, const QString &text, in
     // measures exactly: a label that fits the rounded width isn't elided by a fraction of a pixel
     if (fm.horizontalAdvance(text) <= width)
         return text;
-    const QString res = fm.elidedText(text, Qt::ElideRight, width);
+    QString res = fm.elidedText(text, Qt::ElideRight, width);
     if (res != text)
         mTruncatedLabels << TruncatedLabel{rect, text};
     return res;
