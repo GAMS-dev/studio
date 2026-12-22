@@ -187,7 +187,9 @@ void TestGdxViewer::test_chartHints()
     ChartDialog chart("test.gdx|hints", &table, 2, &main);
     chart.setFloating(true);
     chart.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&chart));
+    // without a desktop session (e.g. a CI service) windows aren't shown
+    if (!QTest::qWaitForWindowExposed(&chart))
+        QSKIP("The window isn't exposed");
     // the hints close when the window is deactivated: a late activation by the window manager would close them
     // (qWaitForWindowActive accepts a tool window as soon as its parent is active)
     chart.activateWindow();
@@ -325,7 +327,9 @@ void TestGdxViewer::test_dockFullScreenEsc()
     dock->setWidget(new QTextEdit);
     main.addDockWidget(Qt::RightDockWidgetArea, dock);
     main.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&main));
+    // without a desktop session (e.g. a CI service) windows aren't shown
+    if (!QTest::qWaitForWindowExposed(&main))
+        QSKIP("The window isn't exposed");
     dock->setFloating(true);
     dock->setGeometry(200, 200, 400, 300);
     QTest::qWait(200);
