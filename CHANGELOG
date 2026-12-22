@@ -13,6 +13,9 @@ Version 2.0.0  *
 Version 1.26.2
 ==================
 - Upgrade to Qt 6.12.1
+- Added charts to the GDX Viewer: the `Chart` button shows the visible content of the table view of a parameter, variable, or equation in a separate window.
+  - Styles: line, area, bar, stacked bar, pie, and 3D net, filled net, or surface.
+  - Lines can be straight, smooth, or smooth without overshooting the minima and maxima.
 
 Version 1.26.1
 ==================
