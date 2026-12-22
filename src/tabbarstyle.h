@@ -21,6 +21,7 @@
 #define TABBARSTYLE_H
 
 #include <QProxyStyle>
+#include <QStyleOption>
 #include <QTabWidget>
 
 namespace gams {
