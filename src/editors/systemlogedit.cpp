@@ -133,6 +133,7 @@ void SystemLogEdit::contextMenuEvent(QContextMenuEvent *e)
         setLineWrapMode(wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
     });
     menu->addAction(&wrapAct);
+    emit contextMenuAboutToShow(menu);
     menu->exec(e->globalPos());
     delete menu;
 }

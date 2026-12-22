@@ -100,11 +100,13 @@ private:
     QStringList allCat4Solver(const QString &solver);
     QByteArray convertReferences(const QByteArray &data);
     void startUnpacking();
+    void finishErrorExit(const QByteArray &details);
 
     NeosManager *mManager;
     bool mForceGdx = false;
     bool mHasGdx = false;
     bool mInLogClone = false;
+    bool mErrorExit = false;
     QString mMail;
     QString mOutPath;
     QString mJobNumber;

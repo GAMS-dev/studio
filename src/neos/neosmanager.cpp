@@ -211,9 +211,8 @@ void NeosManager::received(const QString &name, const QVariant &data)
             }
         } break;
     case _getFinalResultsNonBlocking:
-        if (list.size() > 0) {
-            emit reGetFinalResultsNonBlocking(list.at(0).toByteArray());
-        } break;
+        emit reGetFinalResultsNonBlocking(list.isEmpty() ? QByteArray() : list.at(0).toByteArray());
+        break;
     case _getOutputFile:
         if (list.size() > 0) {
             emit reGetOutputFile(list.at(0).toByteArray());

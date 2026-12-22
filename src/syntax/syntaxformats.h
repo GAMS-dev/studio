@@ -35,6 +35,9 @@ namespace studio {
 
 namespace syntax {
 
+/// \brief The run-time options of the GAMS system extended by the options that take an identifier (e.g. <c>clear</c>).
+QList<QPair<QString, QString>> runTimeOptions();
+
 Q_NAMESPACE
 
 enum class SyntaxKind {

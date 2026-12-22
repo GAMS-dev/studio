@@ -71,6 +71,11 @@ public slots:
 protected:
     void keyPressEvent(QKeyEvent *e) override;
     bool event(QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void changeEvent(QEvent *event) override;
+
+private:
+    void ensureHeaderVisible();
 
 private:
     Ui::SymbolReferenceWidget *ui;
@@ -86,6 +91,7 @@ private:
 
     SymbolId mCurrentSymbolID = -1;
     QString mCurrentSymbolSelection = "";
+    bool mInitialResizeDone = false;
 };
 
 } // namespace reference

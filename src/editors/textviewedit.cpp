@@ -327,6 +327,7 @@ void TextViewEdit::contextMenuEvent(QContextMenuEvent *e)
     wrapAct.setChecked(lineWrapMode() != QPlainTextEdit::NoWrap);
     connect(&wrapAct, &QAction::toggled, this, &TextViewEdit::lineWrappingRequested);
     menu->addAction(&wrapAct);
+    emit contextMenuAboutToShow(menu);
 
     menu->exec(e->globalPos());
     delete menu;

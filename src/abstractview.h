@@ -50,6 +50,7 @@ protected:
     void headerStore(QHeaderView *header, int logicalIndex, int oldSize, int newSize);
     void headerResetAll();
     qreal headerCurrentScale() const;
+    qreal headerScale(const QHeaderView *header) const;
     void wheelEvent(QWheelEvent *e) override;
     bool event(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -65,6 +66,7 @@ private:
     HeadersData mHeaders;
     qreal mBaseScale = -1.0;
     bool mInternalResize = false;
+    int mWheelZoomSum = 0;  // see ViewHelper::wheelZoomSteps
 };
 
 } // namespace studio

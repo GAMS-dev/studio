@@ -275,6 +275,33 @@ void SymbolReferenceWidget::resizeColumnToContents()
     ui->symbolView->horizontalHeader()->setSectionResizeMode( mSymbolTableModel->getLastSectionIndex(), QHeaderView::Stretch );
 }
 
+void SymbolReferenceWidget::ensureHeaderVisible()
+{
+    // Enlarges the columns where the header doesn't fit, other column widths are kept.
+    QHeaderView *header = ui->symbolView->horizontalHeader();
+    for (int i = 0; i < header->count(); ++i) {
+        if (header->sectionResizeMode(i) == QHeaderView::Stretch) continue;
+        header->resizeSection(i, qMax(header->sectionSize(i), header->sectionSizeHint(i)));
+    }
+}
+
+void SymbolReferenceWidget::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    // The model may be loaded before the final font is set, so the column widths need to be adjusted once
+    if (!mInitialResizeDone && mSymbolTableModel->isModelLoaded()) {
+        mInitialResizeDone = true;
+        resizeColumnToContents();
+    }
+}
+
+void SymbolReferenceWidget::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::FontChange)
+        ensureHeaderVisible();
+}
+
 void SymbolReferenceWidget::showContextMenu(QPoint p)
 {
     QModelIndexList indexSelection = ui->symbolView->selectionModel()->selectedIndexes();

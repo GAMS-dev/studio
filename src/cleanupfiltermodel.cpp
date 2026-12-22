@@ -303,7 +303,8 @@ void CleanupFilterModel::setSelection(Qt::CheckState checkState)
         mRootItem->item(i)->setChecked(checkState);
     }
     endResetModel();
-    emit dataChanged(QModelIndex(), QModelIndex());
+    if (rowCount() > 0)
+        emit dataChanged(index(0, 0), index(rowCount()-1, 0));
 }
 
 bool CleanupFilterModel::insertRows(int position, int rows, const QModelIndex &index)
@@ -413,7 +414,8 @@ void CleanupWorkspaceModel::setSelection(Qt::CheckState checkState)
         mWorkspaces[i].checkState = checkState;
     }
     endResetModel();
-    emit dataChanged(QModelIndex(), QModelIndex());
+    if (rowCount() > 0)
+        emit dataChanged(index(0, 0), index(rowCount()-1, 0));
 }
 
 QStringList CleanupWorkspaceModel::activeWorkspaces() const

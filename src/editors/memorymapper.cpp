@@ -172,8 +172,10 @@ void MemoryMapper::startRun()
     run->firstId = mRuns.isEmpty() ? 0 : mRuns.last()->endId();
     run->head.appendLine();
     mRuns << run;
-    while (mRuns.size() > CKeptRunCount)
+    while (mRuns.size() > CKeptRunCount) {
         delete mRuns.takeFirst();
+        mShortened = true;
+    }
     invalidateDisplay();
 
     mMarkers.clear();       // ids of remembered marks of current run (persists until next run)
@@ -235,6 +237,7 @@ void MemoryMapper::reset()
 {
     qDeleteAll(mRuns);
     mRuns.clear();
+    mShortened = false;
     mMarkers.clear();
     mMarksHead.clear();
     mMarksTail.clear();
@@ -335,6 +338,7 @@ void MemoryMapper::shrinkTail(Run *run)
     if (!drop) return;
     run->tail.dropFront(drop);
     run->dropped += drop;
+    mShortened = true;
 }
 
 void MemoryMapper::detectSection(Run *run)
@@ -591,6 +595,29 @@ void MemoryMapper::createErrorMarks(qint64 lineId, bool readErrorText)
             emit mLogParser->setErrorText(mbState.errData.lstLine, mbState.errData.text);
     }
     emit createMarks(mbState.marks);
+}
+
+/// \brief The text of the lines that are currently kept by the mapper, without placeholders of dropped lines.
+QString MemoryMapper::text() const
+{
+    QStringList lines;
+    auto add = [this, &lines](const QByteArray &data) {
+        if (!mLogParser) {
+            lines << QString::fromUtf8(data);
+            return;
+        }
+        QString rawLine;
+        bool hasError;
+        LogParser::MarksBlockState mbState;
+        lines << mLogParser->parseLine(data, rawLine, hasError, mbState);
+    };
+    for (const Run *run : mRuns) {
+        for (int i = 0; i < run->head.count(); ++i)
+            add(run->head.line(i));
+        for (int i = 0; i < run->tail.count(); ++i)
+            add(run->tail.line(i));
+    }
+    return lines.join('\n');
 }
 
 QByteArray MemoryMapper::lineData(qint64 id) const

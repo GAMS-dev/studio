@@ -18,6 +18,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 #include "tableview.h"
+#include "viewhelper.h"
 
 #include <QEvent>
 #include <QHeaderView>
@@ -39,10 +40,11 @@ bool TableView::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::Wheel) {
         QWheelEvent *wheel = static_cast<QWheelEvent*>(event);
         if (wheel->modifiers() == Qt::ControlModifier) {
-            if (wheel->angleDelta().y() > 0)
-                zoomIn(mZoomFactor);
-            else
-                zoomOut(mZoomFactor);
+            const int steps = ViewHelper::wheelZoomSteps(mWheelZoomSum, wheel->angleDelta().y());
+            if (steps > 0)
+                zoomIn(mZoomFactor * steps);
+            else if (steps < 0)
+                zoomOut(-mZoomFactor * steps);
             return true;
         }
     }

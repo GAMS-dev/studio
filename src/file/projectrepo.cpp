@@ -1319,7 +1319,8 @@ void ProjectRepo::nodeChanged(const NodeId &nodeId)
     PExAbstractNode* nd = node(nodeId);
     if (!nd) return;
     QModelIndex ndIndex = mProxyModel->asIndex(nd);
-    emit mProxyModel->dataChanged(ndIndex, ndIndex);
+    if (ndIndex.isValid()) // invalid for nodes hidden by the proxy filter
+        emit mProxyModel->dataChanged(ndIndex, ndIndex);
 }
 
 void ProjectRepo::closeNodeById(const NodeId &nodeId)

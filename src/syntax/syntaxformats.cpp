@@ -26,6 +26,23 @@ namespace gams {
 namespace studio {
 namespace syntax {
 
+QList<QPair<QString, QString>> runTimeOptions()
+{
+    static const QList<QPair<QString, QString>> cIdentifierOptions {
+        {"clear", "Reset identifier to its default values"},
+        {"kill", "Reset identifier to its default values (synonym to clear)"},
+        {"shuffle", "Rearrange the values of a one-dimensional parameter in a random order"},
+    };
+    QList<QPair<QString, QString>> res = SyntaxData::options();
+    for (const QPair<QString, QString> &option : cIdentifierOptions) {
+        bool known = std::any_of(res.cbegin(), res.cend(), [&option](const QPair<QString, QString> &entry) {
+            return entry.first.compare(option.first, Qt::CaseInsensitive) == 0;
+        });
+        if (!known) res << option;
+    }
+    return res;
+}
+
 const QList<QChar> SyntaxAbstract::cSpecialCharacters = {'"', '$', '\'', '.', ';'};
 const QPair<QString, QString> SyntaxAbstract::systemEmpData = QPair<QString, QString>(QStringLiteral(u"emp.info"), "Name of the EMP Info File");
 

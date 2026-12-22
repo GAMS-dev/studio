@@ -22,6 +22,7 @@
 #include "search/searchlocator.h"
 #include "keys.h"
 #include "theme.h"
+#include "viewhelper.h"
 
 #include <QMimeData>
 #include <QTextBlock>
@@ -52,13 +53,14 @@ AbstractEdit::AbstractEdit(QWidget *parent)
     connect(this, &AbstractEdit::cursorPositionChanged, this, &AbstractEdit::ensureCursorVisible);
 
     connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this]() {
-        mScrollPos.setY(verticalScrollBar()->value());
+        if (!mScrolling) mScrollPos.setY(verticalScrollBar()->value());
     });
-    connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this]() {
-        mScrollPos.setX(horizontalScrollBar()->value());
+    connect(horizontalScrollBar(), &QScrollBar::rangeChanged, this, [this]() {
+        if (!mScrolling) mScrollPos.setX(horizontalScrollBar()->value());
     });
 
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](){
+        mScrolling = false;
         if (int dy = verticalScrollBar()->value() - mScrollPos.y()) {
             mScrollPos.setX(horizontalScrollBar()->value());
             mScrollPos.setY(verticalScrollBar()->value());
@@ -66,6 +68,7 @@ AbstractEdit::AbstractEdit(QWidget *parent)
         }
     });
     connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, [this](){
+        mScrolling = false;
         if (int dx = horizontalScrollBar()->value() - mScrollPos.x()) {
             mScrollPos.setX(horizontalScrollBar()->value());
             mScrollPos.setY(verticalScrollBar()->value());
@@ -523,6 +526,12 @@ int AbstractEdit::replaceAll(FileMeta* fm, const QRegularExpression &regex,
     return hits;
 }
 
+void AbstractEdit::scrollContentsBy(int dx, int dy)
+{
+    mScrolling = true; // reset when valueChanged() of the scrollbar arrives
+    QPlainTextEdit::scrollContentsBy(dx, dy);
+}
+
 void AbstractEdit::scrollSynchronize(int dx, int dy)
 {
     horizontalScrollBar()->setValue(horizontalScrollBar()->value() + dx);
@@ -790,9 +799,8 @@ void AbstractEdit::mouseReleaseEvent(QMouseEvent *e)
 void AbstractEdit::wheelEvent(QWheelEvent *e)
 {
     if (e->modifiers() & Qt::ControlModifier) {
-        const int delta = e->angleDelta().y();
-        if (delta)
-            emit zoomRequest(delta / qAbs(delta));
+        if (const int steps = ViewHelper::wheelZoomSteps(mWheelZoomSum, e->angleDelta().y()))
+            emit zoomRequest(steps);
         e->accept();
         return;
     }

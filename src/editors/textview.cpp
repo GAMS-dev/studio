@@ -109,6 +109,7 @@ TextView::TextView(TextKind kind, QWidget *parent) : QAbstractScrollArea(parent)
     });
     connect(mEdit, &TextViewEdit::topLineMoved, this, &TextView::updateView);
     connect(mEdit, &TextViewEdit::selectWord, this, &TextView::selectWord);
+    connect(mEdit, &TextViewEdit::contextMenuAboutToShow, this, &TextView::contextMenuAboutToShow);
     connect(mEdit->horizontalScrollBar(), &QScrollBar::rangeChanged, this, &TextView::applyInnerHScroll);
     connect(mEdit->horizontalScrollBar(), &QScrollBar::valueChanged, this, &TextView::applyInnerHScroll);
 
@@ -157,6 +158,22 @@ void TextView::print(QPagedPaintDevice *printer)
     }
     QTextDocument document(text);
     document.print(printer);
+}
+
+QString TextView::memoryText() const
+{
+    if (mMapper->kind() != AbstractTextMapper::memoryMapper) return QString();
+    return static_cast<MemoryMapper*>(mMapper)->text();
+}
+
+int TextView::memoryRunCount() const
+{
+    return mMapper->kind() == AbstractTextMapper::memoryMapper ? static_cast<MemoryMapper*>(mMapper)->runCount() : 0;
+}
+
+bool TextView::isMemoryTextShortened() const
+{
+    return mMapper->kind() == AbstractTextMapper::memoryMapper && static_cast<MemoryMapper*>(mMapper)->isShortened();
 }
 
 void TextView::scrollSynchronize(int dx, int dy)

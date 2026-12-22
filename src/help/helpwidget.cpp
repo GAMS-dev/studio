@@ -41,6 +41,7 @@
 #include "helppage.h"
 #include "settings.h"
 #include "theme.h"
+#include "viewhelper.h"
 
 namespace gams {
 namespace studio {
@@ -58,6 +59,12 @@ HelpWidget::HelpWidget(QWidget *parent)
     }
 
     ui->setupUi(this);
+    // the web view renders in a child widget that gets the wheel events: it is watched for Ctrl+wheel zooming
+    ui->webEngineView->installEventFilter(this);
+    for (QObject *child : ui->webEngineView->children()) {
+        if (child->isWidgetType())
+            child->installEventFilter(this);
+    }
     ui->actionHome->setIcon(Theme::icon(":/%1/home"));
 
     ui->webEngineView->showMaximized();
@@ -76,11 +83,13 @@ HelpWidget::HelpWidget(QWidget *parent)
     mStatusBarLabel.setWindowFlags(Qt::ToolTip);
     mStatusBarLabel.setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
-    QToolButton* bookmarkToolButton = new QToolButton(this);
-    bookmarkToolButton->setToolTip("Bookmarks");
-    bookmarkToolButton->setIcon(Theme::icon(":/%1/bookmark"));
-    bookmarkToolButton->setPopupMode(QToolButton::MenuButtonPopup);
-    bookmarkToolButton->setMenu(mBookmarkMenu);
+    mBookmarkToolButton = new QToolButton(this);
+    mBookmarkToolButton->setIcon(Theme::icon(":/%1/bookmark"));
+    mBookmarkToolButton->setPopupMode(QToolButton::MenuButtonPopup);
+    mBookmarkToolButton->setMenu(mBookmarkMenu);
+    mBookmarkToolButton->setCheckable(true);
+    connect(mBookmarkToolButton, &QToolButton::clicked, this, &HelpWidget::toggleBookmark);
+    updateBookmarkButton();
 
     QMenu* helpMenu = new QMenu(this);
     ui->actionOnlineHelp->setText("View This Page Online");
@@ -107,7 +116,7 @@ HelpWidget::HelpWidget(QWidget *parent)
     createWebActionTrigger(ui->webEngineView->page(), QWebEnginePage::Reload, Theme::icon(":/%1/reload"));
     createWebActionTrigger(ui->webEngineView->page(), QWebEnginePage::Stop, Theme::icon(":/%1/stop2"));
 
-    setupToolbar(bookmarkToolButton, helpToolButton);
+    setupToolbar(mBookmarkToolButton, helpToolButton);
 
     if (isDocumentAvailable(CommonPaths::systemDir(), HelpData::getChapterLocation(DocumentType::Main))) {
         ui->webEngineView->page()->setUrl( getStartPageUrl() );
@@ -120,6 +129,7 @@ HelpWidget::HelpWidget(QWidget *parent)
 
     connect(ui->webEngineView->page(), &QWebEnginePage::linkHovered, this, &HelpWidget::linkHovered);
     connect(ui->webEngineView->page(), &QWebEnginePage::loadFinished, this, &HelpWidget::on_loadFinished);
+    connect(ui->webEngineView, &QWebEngineView::urlChanged, this, &HelpWidget::updateBookmarkButton);
     connect(Theme::instance(), &Theme::changed, this, [this]() {
         if (mFirstPageLoaded) {
             setDarkMode(Theme::isDark());
@@ -129,7 +139,7 @@ HelpWidget::HelpWidget(QWidget *parent)
     connect(ui->searchLineEdit, &QLineEdit::textChanged, this, &HelpWidget::searchText);
     connect(ui->backButton, &QToolButton::clicked, this, &HelpWidget::on_backButtonTriggered);
     connect(ui->forwardButton, &QToolButton::clicked, this, &HelpWidget::on_forwardButtonTriggered);
-    connect(ui->caseSenstivity, &QCheckBox::clicked, this, &HelpWidget::on_caseSensitivityToggled);
+    connect(ui->caseSensitivity, &QCheckBox::clicked, this, &HelpWidget::on_caseSensitivityToggled);
     connect(ui->closeButton, &QToolButton::clicked, this, &HelpWidget::on_closeButtonTriggered);
     ui->backButton->setIcon(Theme::icon(":/%1/backward"));
     ui->forwardButton->setIcon(Theme::icon(":/%1/forward"));
@@ -180,6 +190,7 @@ void HelpWidget::setBookmarkMap(const QMap<QString, QString> &value)
     for (i = mBookmarkMap.begin(); i != mBookmarkMap.end(); ++i) {
         addBookmarkAction(i.key(), i.value());
     }
+    updateBookmarkButton();
 }
 
 void HelpWidget::clearStatusBar()
@@ -187,7 +198,7 @@ void HelpWidget::clearStatusBar()
     mStatusBarLabel.clear();
     mStatusBarLabel.hide();
     ui->searchLineEdit->clear();
-    findText("", Forward, ui->caseSenstivity->isChecked());
+    findText("", Forward, ui->caseSensitivity->isChecked());
 }
 
 void HelpWidget::on_urlOpened(const QUrl &location)
@@ -319,6 +330,7 @@ void HelpWidget::on_bookmarkLocationUpdated(const QString &oldLocation, const QS
         addBookmarkAction(newLocation, name);
         mBookmarkMap.insert(newLocation, name);
     }
+    updateBookmarkButton();
 }
 
 void HelpWidget::on_bookmarkRemoved(const QString &location, const QString &name)
@@ -335,6 +347,7 @@ void HelpWidget::on_bookmarkRemoved(const QString &location, const QString &name
               break;
         }
     }
+    updateBookmarkButton();
 }
 
 void HelpWidget::on_actionHome_triggered()
@@ -412,6 +425,39 @@ void HelpWidget::on_actionAddBookmark_triggered()
        mBookmarkMap.insert(pageUrl, ui->webEngineView->page()->title());
        addBookmarkAction(pageUrl, ui->webEngineView->page()->title());
     }
+    updateBookmarkButton();
+}
+
+void HelpWidget::toggleBookmark()
+{
+    // Sets the current page as bookmark or removes it if it is already bookmarked.
+    const QString pageUrl = ui->webEngineView->page()->url().toString();
+    if (isBookmarked(pageUrl)) {
+        const auto actions = mBookmarkMenu->actions();
+        for (QAction* action: actions) {
+            if (!action->isSeparator() && action->objectName().compare(pageUrl, Qt::CaseInsensitive) == 0) {
+                mBookmarkMap.remove(action->objectName());
+                mBookmarkMenu->removeAction(action);
+            }
+        }
+        updateBookmarkButton();
+    } else {
+        on_actionAddBookmark_triggered();
+    }
+}
+
+void HelpWidget::updateBookmarkButton()
+{
+    const bool bookmarked = isBookmarked(ui->webEngineView->page()->url().toString());
+    mBookmarkToolButton->setChecked(bookmarked);
+    mBookmarkToolButton->setToolTip(bookmarked ? "Remove bookmark for this page" : "Bookmark this page");
+}
+
+bool HelpWidget::isBookmarked(const QString &location) const
+{
+    for (auto it = mBookmarkMap.constBegin(); it != mBookmarkMap.constEnd(); ++it)
+        if (it.key().compare(location, Qt::CaseInsensitive) == 0) return true;
+    return false;
 }
 
 void HelpWidget::on_actionOrganizeBookmark_triggered()
@@ -552,12 +598,12 @@ void HelpWidget::on_searchHelp()
 
 void HelpWidget::on_backButtonTriggered()
 {
-    findText(ui->searchLineEdit->text(), Backward, ui->caseSenstivity->isChecked());
+    findText(ui->searchLineEdit->text(), Backward, ui->caseSensitivity->isChecked());
 }
 
 void HelpWidget::on_forwardButtonTriggered()
 {
-    findText(ui->searchLineEdit->text(), Forward, ui->caseSenstivity->isChecked());
+    findText(ui->searchLineEdit->text(), Forward, ui->caseSensitivity->isChecked());
 }
 
 void HelpWidget::on_closeButtonTriggered()
@@ -573,7 +619,7 @@ void HelpWidget::on_caseSensitivityToggled(bool checked)
 
 void HelpWidget::searchText(const QString &text)
 {
-    findText(text, Forward, ui->caseSenstivity->isChecked());
+    findText(text, Forward, ui->caseSensitivity->isChecked());
 }
 
 void HelpWidget::copySelection()
@@ -653,13 +699,30 @@ void HelpWidget::createWebActionTrigger(QWebEnginePage *page, QWebEnginePage::We
     });
 }
 
+bool HelpWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == ui->webEngineView && event->type() == QEvent::ChildAdded) {
+        // the render widget of the web view is created later
+        QObject *child = static_cast<QChildEvent*>(event)->child();
+        if (child->isWidgetType())
+            child->installEventFilter(this);
+    } else if (event->type() == QEvent::Wheel && watched != this) {
+        QWheelEvent *wheel = static_cast<QWheelEvent*>(event);
+        if (wheel->modifiers() & Qt::ControlModifier) {
+            wheelEvent(wheel);
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void HelpWidget::wheelEvent(QWheelEvent* e)
 {
     if (e->modifiers() & Qt::ControlModifier) {
         e->accept();
-        const int delta = e->angleDelta().y();
-        if (delta < 0) zoomOut();
-        else if (delta > 0) zoomIn();
+        const int steps = ViewHelper::wheelZoomSteps(mWheelZoomSum, e->angleDelta().y());
+        for (int i = 0; i < qAbs(steps); ++i)
+            steps > 0 ? zoomIn() : zoomOut();
         return;
     }
     QWidget::wheelEvent(e);

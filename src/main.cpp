@@ -78,6 +78,7 @@ int main(int argc, char *argv[])
     try {
         app.mainWindow()->show();
         const int res = app.exec();
+        gams::studio::CrashReport::releaseLock();
         gams::studio::CrashReport::zipSessionDumps();
         return res;
     } catch (gams::studio::FatalException &e) {

@@ -17,6 +17,8 @@
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
+#include <QPointer>
+#include <QSaveFile>
 #include <QtConcurrent>
 #include <QSslSocket>
 #include <QtWidgets>
@@ -87,6 +89,7 @@
 #include "tooltipproxystyle.h"
 #include "palettestylemanager.h"
 #include "crash/crashtests.h"
+#include "crash/crashreport.h"
 
 #ifdef __APPLE__
 # include "../platform/macos/macoscocoabridge.h"
@@ -477,6 +480,10 @@ MainWindow::MainWindow(QWidget *parent)
     // set up services
     search::SearchLocator::provide(mSearchDialog->search());
     SysLogLocator::provide(mSyslog);
+    ui->logTabs->setSystemLog(mSyslog);
+    connect(mSyslog, &SystemLogEdit::contextMenuAboutToShow, this, [this](QMenu *menu) {
+        addLogFileActions(menu, mSyslog);
+    });
     mFileMetaRepo.completer()->loadSnippets(CommonPaths::studioUserSnippets());
     QTimer::singleShot(0, this, &MainWindow::initDelayedElements);
 
@@ -782,15 +789,16 @@ void MainWindow::adjustFonts()
     const qreal fontFactor = 0.95;
     const qreal fontFactorStatusbar = 0.85;
     QFont f(ui->menuBar->font());
+    // the table font follows the editor font size, relative to the system fonts (macOS renders it larger)
     mTableFontSizeDif = f.pointSizeF() - QFontDatabase::systemFont(QFontDatabase::FixedFont).pointSizeF() -
-                        (QSysInfo::productType() == "osx" || QSysInfo::productType() == "macos" ? 0. : 1.);
+                        (QSysInfo::productType() == "osx" || QSysInfo::productType() == "macos" ? 2. : 1.);
     f.setPointSizeF(ui->menuBar->font().pointSizeF() * fontFactor);
     ui->centralWidget->setFont(f);
     ui->splitter->setFont(f);
     ui->dockProjectView->setFont(f);
     ui->dockProcessLog->setFont(f);
     ui->dockHelpView->setFont(f);
-    mGamsParameterEditor->dockChild()->setFont(f);
+    mGamsParameterEditor->dockChild()->setFont(getEditorFont(fgTable));
 
     f.setPointSizeF(f.pointSizeF() * fontFactorStatusbar);
     ui->statusBar->setFont(f);
@@ -1128,6 +1136,154 @@ int MainWindow::logTabCount()
 int MainWindow::currentLogTab()
 {
     return ui->logTabs->currentIndex();
+}
+
+QWidget *MainWindow::logTabWidget(int index) const
+{
+    return ui->logTabs->widget(index);
+}
+
+bool MainWindow::isLogWidget(QWidget *widget) const
+{
+    return widget && (widget == mSyslog || ViewHelper::toTextView(widget));
+}
+
+PExLogNode *MainWindow::logNodeOf(QWidget *logWidget)
+{
+    FileMeta *fm = logWidget ? mFileMetaRepo.fileMeta(logWidget) : nullptr;
+    if (!fm) return nullptr;
+    const auto projects = mProjectRepo.projects();
+    for (PExProjectNode *project : projects) {
+        if (project->hasLogNode() && project->logNode()->file() == fm)
+            return project->logNode();
+    }
+    return nullptr;
+}
+
+QString MainWindow::existingLogFile(QWidget *logWidget)
+{
+    if (!logWidget) return QString();
+    // Get the file on disk that contains the log shown in the widget.
+    if (logWidget == mSyslog) {
+        const QString file = Application::studioLogFile();
+        return !file.isEmpty() && QFile::exists(file) ? file : QString();
+    }
+    PExLogNode *logNode = logNodeOf(logWidget);
+    return logNode ? logNode->existingLogFile() : QString();
+}
+
+void MainWindow::openLogLocation(QWidget *logWidget)
+{
+    const QString file = existingLogFile(logWidget);
+    if (!file.isEmpty())
+        Application::showFileInFolder(file);
+}
+
+void MainWindow::exportLog(QWidget *logWidget)
+{
+    if (!isLogWidget(logWidget)) return;
+    const bool isSyslog = logWidget == mSyslog;
+    QString path;
+    QString text;
+    bool shortened = false;
+    int runs = 0;
+    // the text of the log view is taken before the dialog is opened: the log may be closed meanwhile
+    auto takeViewText = [&](QWidget *widget) {
+        if (isSyslog) {
+            text = mSyslog->toPlainText();
+        } else if (TextView *view = ViewHelper::toTextView(widget)) {
+            text = view->memoryText();
+            shortened = view->isMemoryTextShortened();
+            runs = view->memoryRunCount();
+        }
+    };
+    takeViewText(logWidget);
+    if (isSyslog) {
+        path = CommonPaths::studioDocumentsDir() + "/system.log";
+    } else if (FileMeta *fm = mFileMetaRepo.fileMeta(logWidget)) {
+        QFileInfo fi(fm->location());
+        path = fi.path() + "/" + fi.completeBaseName() + ".log";
+    }
+    QPointer<QWidget> widget(logWidget);
+    const QString filePath = QFileDialog::getSaveFileName(this, "Export log...", path,
+                                                          "Log files (*.log);;All files (" + allFilesFilter + ")");
+    if (filePath.isEmpty()) return;
+
+    // What the log view shows is exported. If the view has dropped lines of a long log, or GAMS wrote the log only to
+    // the file, the log file is taken instead: it is looked up now, as a run may have ended meanwhile. It holds only the
+    // latest run, so it is taken only if the view has a single run, and not while GAMS is still writing it.
+    QString logFile;
+    if (widget && !isSyslog) {
+        takeViewText(widget);
+        PExLogNode *logNode = logNodeOf(widget);
+        if (logNode && !logNode->isWritingLogFile() && runs <= 1 && (shortened || text.trimmed().isEmpty()))
+            logFile = logNode->existingLogFile();
+    }
+    if (!logFile.isEmpty() && QFileInfo(logFile) == QFileInfo(filePath)) {
+        Application::showFileInFolder(filePath);    // exported to itself
+        return;
+    }
+    // the target is replaced only when the export succeeded
+    QSaveFile target(filePath);
+    bool ok;
+    QString error;
+    if (!logFile.isEmpty()) {
+        QFile source(logFile);
+        ok = source.open(QFile::ReadOnly) && target.open(QFile::WriteOnly);
+        while (ok && !source.atEnd()) {
+            const QByteArray data = source.read(1 << 20);
+            ok = !data.isEmpty() && target.write(data) == data.size();
+        }
+        error = source.error() != QFile::NoError ? source.errorString() : target.errorString();
+        shortened = false;
+    } else {
+        const QByteArray data = text.toUtf8();
+        ok = target.open(QFile::WriteOnly | QFile::Text) && target.write(data) == data.size();
+        error = target.errorString();
+    }
+    if (ok)
+        ok = target.commit();
+    else
+        target.cancelWriting();
+    if (!ok && error.isEmpty())
+        error = target.errorString();
+    if (ok) {
+        if (shortened)
+            appendSystemLogWarning("The exported log " + QDir::toNativeSeparators(filePath) + " is shortened: the log view keeps "
+                                   "only a part of long logs. For the complete log, enable \"Always write log to disk\" in Settings, Editor & Log.");
+        Application::showFileInFolder(filePath);
+    } else {
+        appendSystemLogError("Couldn't export log to " + QDir::toNativeSeparators(filePath) + ": " + error);
+    }
+}
+
+void MainWindow::initLogContextMenu(TextView *logView)
+{
+    connect(logView, &TextView::contextMenuAboutToShow, this, [this, logView](QMenu *menu) {
+        addLogFileActions(menu, logView);
+    });
+}
+
+void MainWindow::addLogFileActions(QMenu *menu, QWidget *logWidget)
+{
+    menu->addSeparator();
+    QAction *act = menu->addAction("Open Location", this, [this, logWidget]() { openLogLocation(logWidget); });
+    act->setEnabled(!existingLogFile(logWidget).isEmpty());
+    menu->addAction("Export Log...", this, [this, logWidget]() { exportLog(logWidget); });
+}
+
+void MainWindow::updateLogTabToolTip(PExLogNode *logNode)
+{
+    if (!logNode->file()->isOpen()) return;
+    int index = ui->logTabs->indexOf(logNode->file()->editors().first());
+    if (index < 0) return;
+    setLogTabToolTip(index, logNode->logFile());
+}
+
+void MainWindow::setLogTabToolTip(int index, const QString &file)
+{
+    ui->logTabs->setTabToolTip(index, file.isEmpty() ? QString("The log isn't written to a file")
+                                                     : "<p style='white-space:pre'>"+QDir::toNativeSeparators(file)+"</p>");
 }
 
 QTabWidget* MainWindow::mainTabs()
@@ -1646,7 +1802,7 @@ void MainWindow::closeHelpView()
 
 void MainWindow::outputViewVisibiltyChanged(bool visibility)
 {
-    // hidden behind another tab it is still open; when closed, Qt still lists its tab partners at this point
+    // A dock widget covered by another tab isn't visible but also not hidden
     ui->actionProcess_Log->setChecked(visibility || !ui->dockProcessLog->isHidden());
 }
 
@@ -2362,6 +2518,8 @@ void MainWindow::codecReload(QAction *action)
             updateMenuToEncoding(fm->encoding());
             updateCanSave(focusWidget());
             updateStatusFile();
+        } else {
+            updateMenuToEncoding(fm->encoding()); // the triggered action is already checked, switch back
         }
         updateAndSaveSettings();
     }
@@ -3203,10 +3361,12 @@ void MainWindow::on_actionShow_System_Log_triggered()
 {
     int index = ui->logTabs->indexOf(mSyslog);
     if (index < 0) {
-        ui->logTabs->addTab(mSyslog, ViewStrings::SystemLog);
+        index = ui->logTabs->addTab(mSyslog, ViewStrings::SystemLog);
+        setLogTabToolTip(index, Application::studioLogFile());
         ui->logTabs->setCurrentWidget(mSyslog);
     } else {
         ui->logTabs->setCurrentIndex(index);
+        ui->logTabs->resetSystemLogTab(index);
     }
     mSyslog->raise();
     dockWidgetShow(ui->dockProcessLog, true);
@@ -3496,22 +3656,6 @@ void MainWindow::restoreFromSettings()
     ui->actionNewAlternative->setToolTip(CNewAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 2 : 3));
     ui->actionOpenAlternative->setText(COpenAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 0 : 1));
     ui->actionOpenAlternative->setToolTip(COpenAltText.at(Settings::settings()->toBool(skOpenInCurrent) ? 2 : 3));
-
-    // help
-#ifdef QWEBENGINE
-    if (mHelpWidget) {
-        const QVariantList joHelp = settings->toList(skHelpBookmarks);
-        QMap<QString, QString> bookmarkMap;
-        for (const QVariant &joVal: joHelp) {
-            if (!joVal.canConvert(QMetaType(QMetaType::QVariantMap))) continue;
-            QVariantMap entry = joVal.toMap();
-            bookmarkMap.insert(entry.value("location").toString(), entry.value("name").toString());
-        }
-        mHelpWidget->setBookmarkMap(bookmarkMap);
-        double hZoom = settings->toDouble(skHelpZoomFactor);
-        mHelpWidget->setZoomFactor(hZoom > 0.0 ? hZoom : 1.0);
-    }
-#endif
 
     // tool-/menubar
     setProjectViewVisibility(settings->toBool(skViewProject));
@@ -4118,7 +4262,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     }
     mShutDown = true;
     on_actionClose_All_triggered();
-    ui->mainTabs->closeTab(0); // Welcome page only gets hidden before, now really close it
+    emit ui->mainTabs->closeTab(0); // Welcome page only gets hidden before, now really close it
 
     int ind = ui->logTabs->count() - 1;
     while (ind > 0) // The syslog is kept
@@ -4132,6 +4276,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
             closeFileEditors(meta->id());
         }
     }
+    DEB() << CrashReport::editorsClosedMarker();
     mTextMarkRepo.clear();
     delete mSettingsDialog;
     mSettingsDialog = nullptr;
@@ -4759,6 +4904,7 @@ bool MainWindow::executePrepare(PExProjectNode* project, const QString &commandL
         if (TextView* tv = ViewHelper::toTextView(wid)) {
             tv->setLineWrapMode(settings->toBool(skEdLineWrapProcess) ? AbstractEdit::WidgetWidth : AbstractEdit::NoWrap);
             connect(tv, &TextView::continueFindPressed, this, &MainWindow::continueFind);
+            initLogContextMenu(tv);
         }
     }
     if (TextView* tv = ViewHelper::toTextView(logNode->file()->editors().first())) {
@@ -4775,6 +4921,7 @@ bool MainWindow::executePrepare(PExProjectNode* project, const QString &commandL
     connect(ui->logTabs, &QTabWidget::currentChanged, this, &MainWindow::tabBarClicked);
     logNode->linkToProcess(projectProc);
     logNode->prepareRun(logOption);
+    updateLogTabToolTip(logNode);
     logNode->setJumpToLogEnd(true);
 
     projectProc->setProjectId(project->id());
@@ -5093,7 +5240,8 @@ void MainWindow::updateSystemLogTab(bool focus)
         on_actionShow_System_Log_triggered();
     } else {
         if (ui->logTabs->indexOf(mSyslog) < 0) {
-            ui->logTabs->insertTab(0, mSyslog, ViewStrings::SystemLog);
+            int index = ui->logTabs->insertTab(0, mSyslog, ViewStrings::SystemLog);
+            setLogTabToolTip(index, Application::studioLogFile());
         }
         ui->logTabs->updateSystemLogTab();
     }
@@ -5497,9 +5645,12 @@ void MainWindow::changeToLog(PExAbstractNode *node, bool openOutput, bool create
             QWidget *wid = logNode->file()->createEdit(ui->logTabs, logNode->assignedProject(), getEditorFont(fgLog), logNode->file()->encoding());
             logNode->file()->addToTab(ui->logTabs, wid);
             // wid->setFont(getEditorFont(fgLog));
-            if (TextView * tv = ViewHelper::toTextView(wid))
+            if (TextView * tv = ViewHelper::toTextView(wid)) {
                 tv->setLineWrapMode(settings->toBool(skEdLineWrapProcess) ? AbstractEdit::WidgetWidth
                                                                           : AbstractEdit::NoWrap);
+                initLogContextMenu(tv);
+            }
+            updateLogTabToolTip(logNode);
         }
         if (TextView* tv = ViewHelper::toTextView(logNode->file()->editors().first())) {
             MainWindow::connect(tv, &TextView::selectionChanged, this, &MainWindow::updateStatusPos, Qt::UniqueConnection);
@@ -6680,7 +6831,24 @@ bool MainWindow::webEnginePermitted()
     mHelpWidget = new help::HelpWidget(this);
     ui->dockHelpView->setWidget(mHelpWidget);
     ui->dockHelpView->hide();
+    restoreHelpSettings();
     return mHelpWidget;
+}
+
+void MainWindow::restoreHelpSettings()
+{
+    // Restore the bookmarks and the zoom factor
+    const Settings *settings = Settings::settings();
+    const QVariantList joHelp = settings->toList(skHelpBookmarks);
+    QMap<QString, QString> bookmarkMap;
+    for (const QVariant &joVal: joHelp) {
+        if (!joVal.canConvert(QMetaType(QMetaType::QVariantMap))) continue;
+        QVariantMap entry = joVal.toMap();
+        bookmarkMap.insert(entry.value("location").toString(), entry.value("name").toString());
+    }
+    mHelpWidget->setBookmarkMap(bookmarkMap);
+    double hZoom = settings->toDouble(skHelpZoomFactor);
+    mHelpWidget->setZoomFactor(hZoom > 0.0 ? hZoom : 1.0);
 }
 #endif
 

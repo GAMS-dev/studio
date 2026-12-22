@@ -71,6 +71,7 @@ signals:
     void hideSolverOutputChanged(bool hide);
     void lineWrappingRequested(bool wrap);
     void foldingChanged();
+    void contextMenuAboutToShow(QMenu *menu);
 
 public slots:
     void copySelection() override;

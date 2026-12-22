@@ -275,6 +275,55 @@ void TestSyntax::testEngine_placeholder()
     verifyKindAt();
 }
 
+void TestSyntax::testEngine_keywordDoc_data()
+{
+    QTest::addColumn<QString>("line");
+    QTest::addColumn<int>("start");
+    QTest::addColumn<QString>("keyword");
+    QTest::addColumn<SyntaxKind>("kind");
+
+    // combined declarations
+    QTest::newRow("variable") << "Variable x;" << 0 << "Variable" << SyntaxKind::Declaration;
+    QTest::newRow("positive variable") << "Positive Variable x;" << 9 << "Variable" << SyntaxKind::Declaration;
+    QTest::newRow("binary variables") << "binary variables x;" << 7 << "Variables" << SyntaxKind::Declaration;
+    QTest::newRow("singleton set") << "Singleton Set s;" << 10 << "Set" << SyntaxKind::Declaration;
+
+    // options with identifier
+    QTest::newRow("option clear") << "option clear = x;" << 7 << "clear" << SyntaxKind::OptionKey;
+    QTest::newRow("option kill") << "option limrow=0, kill=x;" << 17 << "kill" << SyntaxKind::OptionKey;
+    QTest::newRow("option shuffle") << "option shuffle=x;" << 7 << "shuffle" << SyntaxKind::OptionKey;
+    QTest::newRow("option limRow") << "option limRow=0;" << 7 << "LimRow" << SyntaxKind::OptionKey;
+
+    // keywords starting with another keyword
+    for (const QString &keyword : {"embeddedCode", "embeddedCodeS", "embeddedCodeV", "continueEmbeddedCode",
+                                   "continueEmbeddedCodeS", "continueEmbeddedCodeV"}) {
+        QTest::newRow(qPrintable(keyword)) << keyword + " Python:" << 0 << keyword << SyntaxKind::Embedded;
+        QTest::newRow(qPrintable(keyword + " colon")) << keyword + ":" << 0 << keyword << SyntaxKind::Embedded;
+        QTest::newRow(qPrintable(keyword + " suffix")) << keyword + ".sfx Python:" << 0 << keyword << SyntaxKind::Embedded;
+    }
+
+    // abbreviated keywords
+    QTest::newRow("solve minimizing") << "solve m minimizing z using minlp;" << 8 << "min" << SyntaxKind::SolveKey;
+    QTest::newRow("solve minlp") << "solve m minimizing z using minlp;" << 27 << "MINLP" << SyntaxKind::SolveKey;
+}
+
+void TestSyntax::testEngine_keywordDoc()
+{
+    QFETCH(QString, line);
+    QFETCH(int, start);
+    QFETCH(QString, keyword);
+    QFETCH(SyntaxKind, kind);
+
+    LineSyntax syntax = referenceSyntax({line}).first();
+    const int last = start + int(keyword.length()) - 1;
+    QCOMPARE(syntax.kindAt(start + 1), int(kind));
+    QCOMPARE(syntax.kindAt(last + 1), int(kind));
+    const QStringList doc = syntax.docAt(last);
+    QCOMPARE(doc.size(), 2);
+    QCOMPARE(doc.first().toLower(), keyword.toLower());
+    QVERIFY(!doc.last().isEmpty());
+}
+
 // ----------------------------------------------------------------------------------------------------------
 // SyntaxWorker
 // ----------------------------------------------------------------------------------------------------------

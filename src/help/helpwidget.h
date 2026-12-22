@@ -106,16 +106,22 @@ protected:
     void closeEvent(QCloseEvent *event);
     void keyPressEvent(QKeyEvent *event);
     void wheelEvent(QWheelEvent* event);
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void setupToolbar(QToolButton* bookmarkToolButton, QToolButton* helpToolButton);
+    void toggleBookmark();
+    void updateBookmarkButton();
+    bool isBookmarked(const QString &location) const;
 
 private:
     Ui::HelpWidget *ui;
+    int mWheelZoomSum = 0;  // see ViewHelper::wheelZoomSteps
 
     bool mFirstPageLoaded;
     QMap<QString, QString> mBookmarkMap;
     QMenu* mBookmarkMenu;
+    QToolButton* mBookmarkToolButton;
     QLabel mStatusBarLabel;
     QUrl onlineStartPageUrl;
 

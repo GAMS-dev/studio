@@ -39,6 +39,9 @@ public:
     void clearLog();
     void prepareRun(int logOption);
     void logDone();
+    QString logFile() const;
+    QString existingLogFile() const;
+    bool isWritingLogFile() const { return mLogFile; }  // the log file is a temporary one that is still written
 
     PExFileNode *lstNode() const;
     const PExRootNode *root() const override;
@@ -98,6 +101,7 @@ private:
     int mRepaintCount = -1;
     int mErrorCount = 0;
     int mLogOption = 3;
+    bool mLogToFile = false;    // set by prepareRun(): a log file of an earlier session doesn't belong to this log
 
     LogParser::MarksBlockState *mbState;
 };

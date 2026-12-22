@@ -114,13 +114,18 @@ static QString crashMailUrl()
     return "mailto:support@gams.com?subject=" + QUrl::toPercentEncoding("GAMS Studio crash report");
 }
 
-static void showFileInFolder(const QString &file)
+void Application::showFileInFolder(const QString &file)
 {
 #ifdef _WIN32
     QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(file)});
 #else
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(file).absolutePath()));
 #endif
+}
+
+QString Application::studioLogFile()
+{
+    return vCustomLogFile.isEmpty() ? QString() : QFileInfo(vCustomLogFile).absoluteFilePath();
 }
 
 bool Application::init()
@@ -190,6 +195,8 @@ bool Application::init()
         }
     }
     mMainWindow->appendSystemLogInfo("Started: " + QCoreApplication::arguments().join(" "));
+    if (previousRun.closedEditors)
+        DEB() << "The previous session ended after all editors had been closed - no crash report";
     if (previousRun.failed) {
         QString popupText;
         QString popupNoWrap;

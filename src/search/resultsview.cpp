@@ -26,6 +26,7 @@
 #include "result.h"
 #include "resultitem.h"
 #include "mainwindow.h"
+#include "viewhelper.h"
 
 namespace gams {
 namespace studio {
@@ -71,7 +72,9 @@ bool ResultsView::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::Wheel) {
         QWheelEvent *wheel = static_cast<QWheelEvent*>(event);
         if (wheel->modifiers() == Qt::ControlModifier) {
-            wheel->angleDelta().y() > 0 ? zoomIn() : zoomOut();
+            const int steps = ViewHelper::wheelZoomSteps(mWheelZoomSum, wheel->angleDelta().y());
+            for (int i = 0; i < qAbs(steps); ++i)
+                steps > 0 ? zoomIn() : zoomOut();
             return true;
         }
     }

@@ -116,6 +116,7 @@ protected:
     bool event(QEvent *event) override;
     void paintEvent(QPaintEvent *e) override;
     void paintWrapMarkers(QPaintEvent *e);
+    void scrollContentsBy(int dx, int dy) override;
     void keyPressEvent(QKeyEvent *e) override;
     void keyReleaseEvent(QKeyEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
@@ -154,9 +155,11 @@ protected:
 
 private:
     const LineMarks* mMarks = nullptr;
+    int mWheelZoomSum = 0;  // see ViewHelper::wheelZoomSteps
     QPoint mClickPos;
     QPoint mTipPos;
     QPoint mScrollPos; // to workaround buggy QPlainTextEdit::scrollContentsBy()
+    bool mScrolling = false;
     QTimer mSelUpdater;
     QTimer mToolTipUpdater;
     QRegularExpression *mFindREx = nullptr;

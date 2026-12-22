@@ -16,6 +16,25 @@ Version 2.0.0  *
 Version 1.26.2
 ==================
 - Upgrade to Qt 6.12.1
+- Avoid false crash reports when exiting Studio indirectly, e.g. logout while Studio is still open.
+- The Process Log now shows the NEOS server's error details when a NEOS job fails.
+- Touchpad zooming on macOS is now less sensitive.
+- The help view can now be zoomed with `Ctrl+wheel` (`Cmd+scroll` on macOS).
+- GDX Viewer columns now return to their original width after zooming in and out.
+- Tables on macOS now use a smaller font.
+- The bookmark button in the Help view now adds or removes a bookmark for the current page.
+- Fixed truncated column headers in the Reference File Viewer when symbol names are short.
+- Added `Open Location` and `Export Log...` to the context menus of the `Process Log` and `System Log` views and their tabs.
+- Fixed the tooltip of a `Process Log` tab showing the path of a temporary file, or of a log file that is not written.
+- Fixed `System Log` tab staying marked after it is clicked, and the mark moving to the wrong tab after tabs are reordered.
+- Fixed `Reload with` entry in the encoding menu showing the wrong encoding after a canceled reload.
+- Fixed the Project Explorer, Process Log, and Help view buttons staying active after hiding a view that shares its area with another view.
+- Removed unnecessary messages from the Studio log file.
+- Fixed the pin view's synchronized scrolling getting out of step when line wrapping is on.
+- Improved syntax highlighting, code completion, and tooltips:
+  - The options `clear`, `kill`, and `shuffle` are now highlighted and available in code completion.
+  - Fixed the last character of `embeddedCodeS`, `embeddedCodeV`, `continueEmbeddedCodeS`, and `continueEmbeddedCodeV` not being highlighted.
+  - Fixed missing tooltips for `Variable` and `Set` in combined declarations such as `Positive Variable` or `Singleton Set`.
 
 Version 1.26.1
 ==================

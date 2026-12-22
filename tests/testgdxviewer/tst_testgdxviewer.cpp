@@ -26,6 +26,11 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QToolButton>
+#include <QSignalSpy>
+#include <QProcess>
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <memory>
 #include <commonpaths.h>
 
 // add necessary includes here
@@ -63,10 +68,16 @@ private slots:
     void test_dockFullScreenEsc();
 
 private:
-    void createGdxFile(QString model);
+    bool runProcess(const QString &program, const QStringList &args, const QString &workDir);
+    bool createGdxFile(const QString &model);
+    QString workFile(const QString &fileName) const;
     GdxViewer *openViewer(QMainWindow &main);
     ChartDialog *openChart(GdxViewer *viewer, const QString &symbol);
 
+    // CI runners can be slow: starting GMSPython and loading the Connect agents (pandas, openpyxl)
+    // alone may take well above 20s on a loaded machine
+    static const int ProcessTimeout = 60000;
+    static const int ExportTimeout = 180000;
 };
 
 TestGdxViewer::TestGdxViewer()
@@ -90,30 +101,54 @@ void TestGdxViewer::cleanupTestCase()
 
 }
 
-void TestGdxViewer::createGdxFile(QString model)
+QString TestGdxViewer::workFile(const QString &fileName) const
 {
-    QProcess *proc = new QProcess(this);
-    proc->setProgram(QDir::toNativeSeparators(QDir(CommonPaths::systemDir()).absoluteFilePath("gamslib")));
-    QStringList args { model, QDir::toNativeSeparators(CommonPaths::defaultWorkingDir(true)) };
-    proc->setArguments(args);
-    proc->start();
-    proc->waitForFinished();
+    return QDir::toNativeSeparators(QDir(CommonPaths::defaultWorkingDir(true)).absoluteFilePath(fileName));
+}
 
-    proc->setProgram(QDir::toNativeSeparators(QDir(CommonPaths::systemDir()).absoluteFilePath("gams")));
-    args = QStringList { model + ".gms", "gdx", model + ".gdx" };
-    proc->setArguments(args);
-    proc->setWorkingDirectory(QDir::toNativeSeparators(CommonPaths::defaultWorkingDir(true)));
-    proc->start();
-    proc->waitForFinished();
+bool TestGdxViewer::runProcess(const QString &program, const QStringList &args, const QString &workDir)
+{
+    QProcess proc;
+    proc.setProgram(QDir::toNativeSeparators(QDir(CommonPaths::systemDir()).absoluteFilePath(program)));
+    proc.setArguments(args);
+    proc.setWorkingDirectory(workDir);
+    proc.setProcessChannelMode(QProcess::MergedChannels);
+    proc.start();
+    if (!proc.waitForStarted()) {
+        qWarning() << "Failed to start" << proc.program() << ":" << proc.errorString();
+        return false;
+    }
+    if (!proc.waitForFinished(ProcessTimeout)) {
+        qWarning() << "Timeout running" << proc.program() << args;
+        proc.kill();
+        proc.waitForFinished();
+        return false;
+    }
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        qWarning() << proc.program() << args << "failed with exit code" << proc.exitCode()
+                   << "\n" << proc.readAll().constData();
+        return false;
+    }
+    return true;
+}
+
+bool TestGdxViewer::createGdxFile(const QString &model)
+{
+    const QString workDir = QDir::toNativeSeparators(CommonPaths::defaultWorkingDir(true));
+    QFile::remove(workFile(model + ".gdx"));
+    if (!runProcess("gamslib", { model, workDir }, workDir))
+        return false;
+    if (!runProcess("gams", { model + ".gms", "gdx", model + ".gdx" }, workDir))
+        return false;
+    return QFileInfo::exists(workFile(model + ".gdx"));
 }
 
 void TestGdxViewer::test_createGdxViewer()
 {
-    createGdxFile("trnsport");
+    QVERIFY2(createGdxFile("trnsport"), "Failed to create trnsport.gdx");
 
     // create GdxViewer instance
-    QString tmp = QDir::toNativeSeparators(QDir(CommonPaths::defaultWorkingDir(true)).absoluteFilePath("trnsport.gdx"));
-    GdxViewer *gdxViewer = new GdxViewer(tmp, CommonPaths::systemDir(), "utf-8");
+    GdxViewer *gdxViewer = new GdxViewer(workFile("trnsport.gdx"), CommonPaths::systemDir(), "utf-8");
     delete gdxViewer;
     gdxViewer = nullptr;
 }
@@ -155,8 +190,7 @@ void TestGdxViewer::test_chartState()
 
 GdxViewer *TestGdxViewer::openViewer(QMainWindow &main)
 {
-    const QString file = QDir::toNativeSeparators(QDir(CommonPaths::defaultWorkingDir(true)).absoluteFilePath("trnsport.gdx"));
-    GdxViewer *viewer = new GdxViewer(file, CommonPaths::systemDir(), "utf-8");
+    GdxViewer *viewer = new GdxViewer(workFile("trnsport.gdx"), CommonPaths::systemDir(), "utf-8");
     main.setCentralWidget(viewer);
     main.resize(900, 600);
     main.show();
@@ -210,7 +244,7 @@ void TestGdxViewer::test_chartHints()
 
 void TestGdxViewer::test_releaseWithCharts()
 {
-    createGdxFile("trnsport");
+    QVERIFY2(createGdxFile("trnsport"), "Failed to create trnsport.gdx");
     QMainWindow main;
     GdxViewer *viewer = openViewer(main);
     QVERIFY(openChart(viewer, "a"));
@@ -224,7 +258,7 @@ void TestGdxViewer::test_releaseWithCharts()
 
 void TestGdxViewer::test_releaseWithChartMenu()
 {
-    createGdxFile("trnsport");
+    QVERIFY2(createGdxFile("trnsport"), "Failed to create trnsport.gdx");
     QMainWindow main;
     GdxViewer *viewer = openViewer(main);
     ChartDialog *chart = openChart(viewer, "d");
@@ -245,7 +279,7 @@ void TestGdxViewer::test_releaseWithChartMenu()
 
 void TestGdxViewer::test_restoreCharts()
 {
-    createGdxFile("trnsport");
+    QVERIFY2(createGdxFile("trnsport"), "Failed to create trnsport.gdx");
     QVariantMap state;
     {
         QMainWindow main;
@@ -275,18 +309,27 @@ void TestGdxViewer::test_restoreCharts()
 
 void TestGdxViewer::test_export()
 {
-    createGdxFile("trnsport");
+    QVERIFY2(createGdxFile("trnsport"), "Failed to create trnsport.gdx");
+    // ConnectProcess silently does nothing if GMSPython is missing, which would end in a timeout
+    QVERIFY2(!QStandardPaths::findExecutable("GMSPython/python", { CommonPaths::systemDir() }).isEmpty(),
+             "GMSPython not found in GAMS system directory");
 
-    // create GdxViewer instance
-    QString tmp = QDir::toNativeSeparators(QDir(CommonPaths::defaultWorkingDir(true)).absoluteFilePath("trnsport.gdx"));
-    GdxViewer *gdxViewer = new GdxViewer(tmp, CommonPaths::systemDir(), "utf-8");
+    const QString connectFile = workFile("trnsport_export.yaml");
+    const QString excelFile = workFile("trnsport_export.xlsx");
+    QFile::remove(connectFile);
+    QFile::remove(excelFile);
 
-    ExportModel *exportModel = new ExportModel(gdxViewer->gdxSymbolTable(), this);
+    // declaration order ensures destruction in reverse order: driver -> model -> viewer
+    std::unique_ptr<GdxViewer> gdxViewer(new GdxViewer(workFile("trnsport.gdx"), CommonPaths::systemDir(), "utf-8"));
+    std::unique_ptr<ExportModel> exportModel(new ExportModel(gdxViewer->gdxSymbolTable()));
     exportModel->selectAll();
+    std::unique_ptr<ExportDriver> exportDriver(new ExportDriver(gdxViewer.get(), exportModel.get()));
 
-    ExportDriver *exportDriver = new ExportDriver(gdxViewer, exportModel, this);
-    exportDriver->saveAndExecute(QDir::toNativeSeparators(QDir(CommonPaths::defaultWorkingDir(true)).absoluteFilePath("trnsport_export.yaml")),
-                                 QDir::toNativeSeparators(QDir(CommonPaths::defaultWorkingDir(true)).absoluteFilePath("trnsport_export.xlsx")),
+    // connect before starting so a fast finish can't be missed
+    QSignalSpy doneSpy(exportDriver.get(), &ExportDriver::exportDone);
+    QVERIFY(doneSpy.isValid());
+
+    exportDriver->saveAndExecute(connectFile, excelFile,
                                  QDir::toNativeSeparators(CommonPaths::defaultWorkingDir(true)),
                                  true,
                                  true,
@@ -295,25 +338,13 @@ void TestGdxViewer::test_export()
                                  "-INF",
                                  "UNDEF",
                                  "NA");
+    QVERIFY2(QFileInfo::exists(connectFile), "Connect instruction file was not written");
 
-    // wait 10s for the ExportDriver to finish
-    QTimer timer;
-    timer.setSingleShot(true);
-    QEventLoop loop;
-    connect(exportDriver, &ExportDriver::exportDone, &loop, &QEventLoop::quit);
-    connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
-    timer.start(20000);
-    loop.exec();
-
-    if(!timer.isActive())
-        QVERIFY2(false, "Timeout in test_export");
-
-    delete exportDriver;
-    exportDriver = nullptr;
-    delete exportModel;
-    exportModel = nullptr;
-    delete gdxViewer;
-    gdxViewer = nullptr;
+    if (doneSpy.isEmpty() && !doneSpy.wait(ExportTimeout)) {
+        exportDriver->cancelProcess(5000);
+        QFAIL(qPrintable(QString("Timeout in test_export: export did not finish within %1s").arg(ExportTimeout / 1000)));
+    }
+    QVERIFY2(QFileInfo::exists(excelFile), "Export finished but no Excel file was written");
 }
 
 void TestGdxViewer::test_dockFullScreenEsc()

@@ -187,6 +187,9 @@ public:
     LogParser *logParser();
     void setRunBudget(int headBytes, int tailBytes);
     qint64 size() const override;
+    QString text() const;
+    bool isShortened() const { return mShortened; }    // lines of the log were dropped to limit the memory
+    int runCount() const { return int(mRuns.size()); }
     void startRun() override;
     void endRun() override;
     int firstErrorLine();
@@ -298,6 +301,7 @@ private: // members
     int mHeadBudget = 1024*1024;
     int mTailBudget = 1024*1024;
     bool mHideSolverOutput = false;
+    bool mShortened = false;
 
     // display
     mutable QList<Segment> mSegments;

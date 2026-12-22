@@ -78,6 +78,7 @@ private:
 
 private:
     Ui::ResultsView *ui;
+    int mWheelZoomSum = 0;  // see ViewHelper::wheelZoomSteps
     SearchDialog *mDialog;
     SearchResultModel* mResultModel;
     SearchResultViewItemDelegate *mDelegate = nullptr;
